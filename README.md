@@ -1,17 +1,5 @@
 # JEE 2027 Study Planner
 
-## Publish the site
-
-You do **not** need localhost. To publish it on GitHub Pages:
-
-1. Open this GitHub repository and go to **Settings → Pages**.
-2. Under **Build and deployment**, choose **Deploy from a branch**.
-3. Select branch **main** and folder **/(root)**, then click **Save**.
-4. Commit and push the planner files to `main`. GitHub will publish the site at:
-   <https://growingsoul-sar.github.io/JEE-2027-planner/>
-
-You can publish and review the planner screens before configuring room sync. Room sharing will not work until you finish the Firebase steps below.
-
 ## Enable live rooms (one-time setup)
 
 The planner uses its **own Firebase project**. TicTacToe is only an example of the room experience; this planner does not use or change its Firebase project.
