@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JEE Main 2027 Prep Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div>
+        <h1>JEE Main 2027 Tracker</h1>
+        <p class="subtitle">Session 1 Target: Jan 20, 2027 (IST)</p>
+      </div>
+      <div class="countdown" id="countdown" aria-live="polite">
+        <span id="cd-days">--</span>d
+        <span id="cd-hours">--</span>h
+        <span id="cd-mins">--</span>m
+        <span id="cd-secs">--</span>s
+      </div>
+    </header>
+
+    <section class="grid-2">
+      <article class="card">
+        <div class="card-head">
+          <h2>Syllabus Progress</h2>
+          <span class="pill" id="overall-pct">0%</span>
+        </div>
+        <div class="bar"><div id="overall-bar" class="bar-fill"></div></div>
+        <div class="metrics" id="subject-metrics"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>Daily Study Timer</h2>
+          <select id="timer-subject" aria-label="Study subject">
+            <option value="Physics">Physics</option>
+            <option value="Chemistry">Chemistry</option>
+            <option value="Maths">Maths</option>
+          </select>
+        </div>
+        <div class="timer-display" id="timer-display">00:00:00</div>
+        <div class="row wrap">
+          <button type="button" class="btn primary" id="timer-toggle">Start</button>
+          <button type="button" class="btn" id="timer-log">Log Session</button>
+          <button type="button" class="btn" id="add-30">+30m</button>
+          <button type="button" class="btn" id="add-60">+1h</button>
+          <button type="button" class="btn ghost" id="timer-reset">Reset</button>
+        </div>
+        <div class="goal-wrap">
+          <div class="goal-meta">
+            <span>Today Logged</span>
+            <strong id="today-logged">0m / 600m</strong>
+          </div>
+          <div class="bar"><div id="goal-bar" class="bar-fill accent"></div></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="card">
+      <div class="card-head wrap">
+        <h2>Friend Progress Sync</h2>
+        <div class="row wrap">
+          <input id="user-name" type="text" placeholder="Your name" maxlength="24" />
+          <input id="room-code" type="text" placeholder="Room code (e.g. JEE27)" maxlength="20" />
+          <button type="button" class="btn" id="copy-link">Copy Share Link</button>
+          <button type="button" class="btn ghost" id="toggle-demo">Demo Friend</button>
+        </div>
+      </div>
+
+      <div class="compare-grid">
+        <div class="compare-box">
+          <div class="compare-title">You</div>
+          <div class="compare-stat" id="you-stat">0% • 0m today</div>
+        </div>
+        <div class="compare-box">
+          <div class="compare-title" id="friend-title">Friend</div>
+          <div class="compare-stat" id="friend-stat">Paste a #sync link or code</div>
+        </div>
+      </div>
+
+      <div class="row wrap mt-12">
+        <input id="sync-input" type="text" class="grow" placeholder="Paste friend's share URL, #sync=... hash, or JSON snapshot" />
+        <button type="button" class="btn primary" id="import-sync">Load Friend</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head wrap">
+        <h2>Tier 1, 2 &amp; 3 Checklist</h2>
+        <div class="row wrap">
+          <input id="search-input" type="search" placeholder="Search chapter..." />
+          <select id="filter-subject" aria-label="Filter subject">
+            <option value="ALL">All Subjects</option>
+            <option value="Physics">Physics</option>
+            <option value="Chemistry">Chemistry</option>
+            <option value="Maths">Maths</option>
+          </select>
+          <select id="filter-tier" aria-label="Filter tier">
+            <option value="ALL">All Tiers</option>
+            <option value="1">Tier 1</option>
+            <option value="2">Tier 2</option>
+            <option value="3">Tier 3</option>
+          </select>
+          <button type="button" class="btn ghost" id="reset-all">Reset Data</button>
+        </div>
+      </div>
+      <div id="checklist-container" class="checklist"></div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
