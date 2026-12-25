@@ -1,7 +1,11 @@
-const STORAGE_KEY = "jee2027_tracker_v1";
-const DAILY_GOAL_MIN = 600;
-const TARGET_ISO = "2027-01-20T09:00:00+05:30";
+"use strict";
 
+const STORAGE_KEY = "jee2027_tracker_v2";
+const LEGACY_STORAGE_KEY = "jee2027_tracker_v1";
+const DEFAULT_GOAL_MINUTES = 360;
+const DEFAULT_EXAM_DATE = "2027-01-20";
+const SUBJECTS = ["Physics", "Chemistry", "Maths"];
+const MAX_MOCKS = 50;
 const CHAPTERS = [
   { id: "p1-1", subject: "Physics", tier: 1, name: "Current Electricity", note: "Kirchhoff, Meter Bridge, Drift Velocity" },
   { id: "p1-2", subject: "Physics", tier: 1, name: "Electrostatics & Capacitance", note: "Gauss Law, Potential, RC networks" },
@@ -16,26 +20,24 @@ const CHAPTERS = [
   { id: "p2-5", subject: "Physics", tier: 2, name: "Gravitation", note: "Orbital/escape velocity, g variation" },
   { id: "p2-6", subject: "Physics", tier: 2, name: "Kinematics & NLM", note: "Relative motion, Friction, Pulleys" },
   { id: "p2-7", subject: "Physics", tier: 2, name: "Work, Energy, Power & Circular", note: "Work-energy theorem, Vertical circle" },
-  { id: "p3-1", subject: "Physics", tier: 3, name: "Rotational Motion", note: "Low ROI under 26 days; MOI basics" },
+  { id: "p3-1", subject: "Physics", tier: 3, name: "Rotational Motion", note: "MOI basics; revisit based on your plan" },
   { id: "p3-2", subject: "Physics", tier: 3, name: "Solids & Fluids", note: "Excess pressure, Bernoulli basics" },
-  { id: "p3-3", subject: "Physics", tier: 3, name: "SHM & Waves", note: "Core formulas only" },
+  { id: "p3-3", subject: "Physics", tier: 3, name: "SHM & Waves", note: "Core concepts and formulas" },
   { id: "p3-4", subject: "Physics", tier: 3, name: "COM & Collisions", note: "Momentum conservation basics" },
-
   { id: "c1-1", subject: "Chemistry", tier: 1, name: "Coordination Compounds", note: "VBT, CFT, Isomerism, NCERT" },
   { id: "c1-2", subject: "Chemistry", tier: 1, name: "d- & f-Block Elements", note: "Line-by-line NCERT" },
   { id: "c1-3", subject: "Chemistry", tier: 1, name: "Chemical Bonding", note: "VSEPR, Hybridization, MOT" },
   { id: "c1-4", subject: "Chemistry", tier: 1, name: "Kinetics & Electrochemistry", note: "First-order, Nernst, Kohlrausch" },
   { id: "c1-5", subject: "Chemistry", tier: 1, name: "Solutions & Mole Concept", note: "Colligative properties, Stoichiometry" },
   { id: "c2-1", subject: "Chemistry", tier: 2, name: "Biomolecules", note: "Amino acids, DNA/RNA, Vitamins" },
-  { id: "c2-2", subject: "Chemistry", tier: 2, name: "GOC Basics", note: "Acidity, basicity, stability only" },
+  { id: "c2-2", subject: "Chemistry", tier: 2, name: "GOC Basics", note: "Acidity, basicity, stability" },
   { id: "c2-3", subject: "Chemistry", tier: 2, name: "Periodic Table & Atomic Structure", note: "Trends, Quantum numbers, Bohr" },
   { id: "c2-4", subject: "Chemistry", tier: 2, name: "Thermodynamics & Equilibrium", note: "Gibbs, Kp/Kc, Le Chatelier" },
   { id: "c2-5", subject: "Chemistry", tier: 2, name: "12th Organic Named Reactions", note: "NCERT reagents & tests" },
   { id: "c2-6", subject: "Chemistry", tier: 2, name: "p-Block Trends", note: "General group trends" },
-  { id: "c3-1", subject: "Chemistry", tier: 3, name: "Deep Organic Mechanisms", note: "Skip unless Tier 1-2 finished" },
-  { id: "c3-2", subject: "Chemistry", tier: 3, name: "Ionic Equilibrium", note: "High calculation trap" },
-  { id: "c3-3", subject: "Chemistry", tier: 3, name: "Salt Analysis", note: "Last-day NCERT skim" },
-
+  { id: "c3-1", subject: "Chemistry", tier: 3, name: "Deep Organic Mechanisms", note: "Revisit after core topics" },
+  { id: "c3-2", subject: "Chemistry", tier: 3, name: "Ionic Equilibrium", note: "Practise calculations in steps" },
+  { id: "c3-3", subject: "Chemistry", tier: 3, name: "Salt Analysis", note: "Revise from your chosen source" },
   { id: "m1-1", subject: "Maths", tier: 1, name: "3D Geometry & Vectors", note: "Shortest distance, lines, dot/cross" },
   { id: "m1-2", subject: "Maths", tier: 1, name: "Matrices & Determinants", note: "Adjoint, Inverse, Cramer's rule" },
   { id: "m1-3", subject: "Maths", tier: 1, name: "Sequences & Series", note: "AP/GP, AM-GM" },
@@ -44,317 +46,1368 @@ const CHAPTERS = [
   { id: "m2-1", subject: "Maths", tier: 2, name: "Statistics & Probability", note: "Mean/Variance, Bayes theorem" },
   { id: "m2-2", subject: "Maths", tier: 2, name: "Binomial Theorem", note: "General term, Remainder" },
   { id: "m2-3", subject: "Maths", tier: 2, name: "Quadratic & Sets/Relations", note: "Roots, Equivalence relations" },
-  { id: "m2-4", subject: "Maths", tier: 2, name: "Limits, Continuity & Diff.", note: "L'Hopital, Standard limits" },
-  { id: "m2-5", subject: "Maths", tier: 2, name: "Straight Lines & Circles", note: "Core formulas only" },
-  { id: "m3-1", subject: "Maths", tier: 3, name: "Conic Sections", note: "Eccentricity & latus rectum only" },
-  { id: "m3-2", subject: "Maths", tier: 3, name: "Complex Numbers", note: "Modulus & argument basics" },
-  { id: "m3-3", subject: "Maths", tier: 3, name: "Permutations & Combinations", note: "Basic counting" },
-  { id: "m3-4", subject: "Maths", tier: 3, name: "Indefinite Integration & AOD", note: "Lower priority than Definite" },
-  { id: "m3-5", subject: "Maths", tier: 3, name: "Trig Equations & ITF", note: "Tool identities only" }
+  { id: "m2-4", subject: "Maths", tier: 2, name: "Limits, Continuity & Diff.", note: "Standard limits, continuity, derivatives" },
+  { id: "m2-5", subject: "Maths", tier: 2, name: "Straight Lines & Circles", note: "Core formulas and question practice" },
+  { id: "m3-1", subject: "Maths", tier: 3, name: "Conic Sections", note: "Build from your current strengths" },
+  { id: "m3-2", subject: "Maths", tier: 3, name: "Complex Numbers", note: "Modulus, argument, core problems" },
+  { id: "m3-3", subject: "Maths", tier: 3, name: "Permutations & Combinations", note: "Basic counting and restrictions" },
+  { id: "m3-4", subject: "Maths", tier: 3, name: "Indefinite Integration & AOD", note: "Review alongside calculus practice" },
+  { id: "m3-5", subject: "Maths", tier: 3, name: "Trig Equations & ITF", note: "Identities and principal values" }
 ];
 
-function todayKey() {
-  return new Date().toISOString().slice(0, 10);
+const CHAPTER_IDS = new Set(CHAPTERS.map((chapter) => chapter.id));
+let state = loadState();
+let firebaseApp = null;
+let firebaseAuth = null;
+let firestore = null;
+let firebaseUser = null;
+let firebaseReadyPromise = null;
+let activeRoom = null;
+let roomMembers = {};
+let roomListeners = [];
+let publishTimeout = null;
+let heartbeatTimer = null;
+let roomOperationPending = false;
+let storageWarning = "";
+
+function todayKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function totalPyqsAttempted(progress = state.progress) {
+  return getChapters().reduce((total, chapter) => total + (Number(progress[chapter.id]?.pyqCount) || 0), 0);
+}
+
+function isIsoDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function addDays(dateString, days) {
+  const date = new Date(`${dateString}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function blankDay() {
+  return { total: 0, subjects: { Physics: 0, Chemistry: 0, Maths: 0 } };
 }
 
 function defaultState() {
   return {
     name: "You",
-    room: "JEE27",
+    roomId: "",
     progress: {},
-    logs: { [todayKey()]: 0 },
-    friend: null,
-    demoFriend: false
+    reviewDue: {},
+    customChapters: [],
+    hiddenChapterIds: [],
+    logs: { [todayKey()]: blankDay() },
+    dailyGoalMinutes: DEFAULT_GOAL_MINUTES,
+    examDate: DEFAULT_EXAM_DATE,
+    timer: { elapsedMs: 0, startedAt: null, subject: "Physics" },
+    mocks: []
   };
 }
 
-let state = loadState();
-let running = false;
-let elapsedSec = 0;
-let lastTick = 0;
+function normalizeCustomChapters(raw) {
+  if (!Array.isArray(raw)) return [];
+  const ids = new Set(CHAPTER_IDS);
+  const chapters = [];
+  for (const chapter of raw) {
+    if (!chapter || typeof chapter !== "object"
+        || typeof chapter.id !== "string"
+        || !/^custom-[A-Za-z0-9-]{8,64}$/.test(chapter.id)
+        || ids.has(chapter.id)
+        || !SUBJECTS.includes(chapter.subject)
+        || ![1, 2, 3].includes(Number(chapter.tier))
+        || typeof chapter.name !== "string"
+        || !chapter.name.trim()) continue;
+    ids.add(chapter.id);
+    chapters.push({
+      id: chapter.id,
+      subject: chapter.subject,
+      tier: Number(chapter.tier),
+      name: chapter.name.trim().slice(0, 80),
+      note: typeof chapter.note === "string" ? chapter.note.trim().slice(0, 120) : ""
+    });
+    if (chapters.length >= 100) break;
+  }
+  return chapters;
+}
+
+function getChapters() {
+  const hidden = new Set(state.hiddenChapterIds);
+  return CHAPTERS.filter((chapter) => !hidden.has(chapter.id)).concat(state.customChapters);
+}
+
+function hasChapterId(id) {
+  return CHAPTER_IDS.has(id) || state.customChapters.some((chapter) => chapter.id === id);
+}
+
+function normalizeDay(value) {
+  const day = blankDay();
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    day.total = Math.floor(value);
+    return day;
+  }
+  if (!value || typeof value !== "object") return day;
+  for (const subject of SUBJECTS) {
+    const minutes = Number(value.subjects?.[subject]);
+    if (Number.isFinite(minutes) && minutes >= 0) day.subjects[subject] = Math.floor(minutes);
+  }
+  const total = Number(value.total);
+  day.total = Number.isFinite(total) && total >= 0
+    ? Math.floor(total)
+    : SUBJECTS.reduce((sum, subject) => sum + day.subjects[subject], 0);
+  return day;
+}
+
+function normalizeState(raw) {
+  const base = defaultState();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+
+  const customChapters = normalizeCustomChapters(raw.customChapters);
+  const allowedChapterIds = new Set([...CHAPTER_IDS, ...customChapters.map((chapter) => chapter.id)]);
+  const progress = {};
+  if (raw.progress && typeof raw.progress === "object") {
+    for (const [id, value] of Object.entries(raw.progress)) {
+      if (!allowedChapterIds.has(id) || !value || typeof value !== "object") continue;
+      const pyqCount = Number(value.pyqCount);
+      progress[id] = {
+        rev: value.rev === true,
+        pyq: value.pyq === true,
+        pyqCount: Number.isInteger(pyqCount) && pyqCount >= 0 ? Math.min(pyqCount, 10000) : 0
+      };
+    }
+  }
+
+  const reviewDue = {};
+  if (raw.reviewDue && typeof raw.reviewDue === "object") {
+    for (const [id, date] of Object.entries(raw.reviewDue)) {
+      if (allowedChapterIds.has(id) && isIsoDate(date)) reviewDue[id] = date;
+    }
+  }
+
+  const logs = {};
+  if (raw.logs && typeof raw.logs === "object") {
+    for (const [date, value] of Object.entries(raw.logs)) {
+      if (isIsoDate(date)) logs[date] = normalizeDay(value);
+    }
+  }
+  if (!logs[todayKey()]) logs[todayKey()] = blankDay();
+
+  const timer = raw.timer && typeof raw.timer === "object" ? raw.timer : {};
+  const elapsedMs = Number(timer.elapsedMs ?? (Number(timer.elapsedSec) * 1000));
+  const goal = Number(raw.dailyGoalMinutes ?? DEFAULT_GOAL_MINUTES);
+  const roomId = typeof raw.roomId === "string" ? raw.roomId.toUpperCase() : "";
+  const hiddenChapterIds = Array.isArray(raw.hiddenChapterIds)
+    ? [...new Set(raw.hiddenChapterIds.filter((id) => CHAPTER_IDS.has(id)))]
+    : [];
+  const mocks = Array.isArray(raw.mocks) ? raw.mocks.filter((mock) => (
+    mock && isIsoDate(mock.date)
+    && Number.isFinite(Number(mock.score))
+    && Number.isFinite(Number(mock.total))
+    && Number(mock.total) > 0
+  )).slice(0, MAX_MOCKS).map((mock) => ({
+    date: mock.date,
+    score: Number(mock.score),
+    total: Number(mock.total),
+    correct: mock.correct !== null && mock.correct !== undefined && Number.isInteger(Number(mock.correct)) && Number(mock.correct) >= 0
+      ? Number(mock.correct)
+      : null,
+    incorrect: mock.incorrect !== null && mock.incorrect !== undefined && Number.isInteger(Number(mock.incorrect)) && Number(mock.incorrect) >= 0
+      ? Number(mock.incorrect)
+      : null,
+    note: typeof mock.note === "string" ? mock.note.slice(0, 140) : ""
+  })) : [];
+
+  return {
+    ...base,
+    name: typeof raw.name === "string" ? raw.name.slice(0, 24) : base.name,
+    roomId: /^[A-HJ-NP-Z2-9]{6}$/.test(roomId) ? roomId : "",
+    progress,
+    reviewDue,
+    customChapters,
+    hiddenChapterIds,
+    logs,
+    dailyGoalMinutes: Number.isFinite(goal) ? Math.min(900, Math.max(60, Math.round(goal / 30) * 30)) : DEFAULT_GOAL_MINUTES,
+    examDate: isIsoDate(raw.examDate) ? raw.examDate : base.examDate,
+    timer: {
+      elapsedMs: Number.isFinite(elapsedMs) && elapsedMs > 0 ? Math.min(elapsedMs, 86400000) : 0,
+      startedAt: Number.isFinite(Number(timer.startedAt)) && Number(timer.startedAt) > 0 ? Number(timer.startedAt) : null,
+      subject: SUBJECTS.includes(timer.subject) ? timer.subject : "Physics"
+    },
+    mocks
+  };
+}
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? { ...defaultState(), ...JSON.parse(raw) } : defaultState();
-  } catch {
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+    return raw ? normalizeState(JSON.parse(raw)) : defaultState();
+  } catch (error) {
+    storageWarning = `Could not read saved data from this browser: ${error.message}`;
     return defaultState();
   }
 }
 
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  let saved = true;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    storageWarning = "";
+  } catch (error) {
+    saved = false;
+    storageWarning = `Could not save data in this browser: ${error.message}`;
+  }
+  renderStorageNotice();
+  return saved;
+}
+
+function renderStorageNotice() {
+  const notice = document.getElementById("storage-notice");
+  if (!notice) return;
+  notice.textContent = storageWarning;
+  notice.hidden = !storageWarning;
+  notice.classList.toggle("error", Boolean(storageWarning && storageWarning.startsWith("Could not")));
+}
+
+function getTodayLog() {
+  if (!state.logs[todayKey()]) state.logs[todayKey()] = blankDay();
+  return state.logs[todayKey()];
 }
 
 function getTodayMinutes() {
-  return state.logs[todayKey()] || 0;
+  return getTodayLog().total;
 }
 
-function addMinutes(mins) {
-  const key = todayKey();
-  state.logs[key] = (state.logs[key] || 0) + mins;
-  saveState();
-  renderStats();
-  renderFriendBox();
+function getElapsedMs() {
+  const timer = state.timer;
+  return timer.elapsedMs + (timer.startedAt ? Math.max(0, Date.now() - timer.startedAt) : 0);
 }
 
-function calcPct() {
-  const totalChecks = CHAPTERS.length * 2;
+function calcPct(progress = state.progress) {
+  const chapters = getChapters();
+  if (!chapters.length) return 0;
   let done = 0;
-  for (const ch of CHAPTERS) {
-    const p = state.progress[ch.id] || {};
-    if (p.rev) done++;
-    if (p.pyq) done++;
+  for (const chapter of chapters) {
+    const item = progress[chapter.id] || {};
+    if (item.rev) done++;
+    if (item.pyq) done++;
   }
-  return Math.round((done / totalChecks) * 100);
+  return Math.round((done / (chapters.length * 2)) * 100);
 }
 
-function encodeSyncPayload() {
-  const payload = {
-    name: state.name || "Friend",
-    room: state.room || "JEE27",
-    pct: calcPct(),
-    minsToday: getTodayMinutes(),
-    updatedAt: new Date().toISOString()
-  };
-  return btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-}
-
-function parseSyncInput(input) {
-  const trimmed = input.trim();
-  const hashMatch = trimmed.match(/#sync=([A-Za-z0-9+/=]+)/);
-  if (hashMatch) {
-    return JSON.parse(decodeURIComponent(escape(atob(hashMatch[1]))));
-  }
-  if (trimmed.startsWith("{")) {
-    return JSON.parse(trimmed);
-  }
-  return JSON.parse(decodeURIComponent(escape(atob(trimmed))));
-}
-
-function loadSyncFromHash() {
-  const match = location.hash.match(/#sync=([A-Za-z0-9+/=]+)/);
-  if (!match) return;
-  try {
-    const data = JSON.parse(decodeURIComponent(escape(atob(match[1]))));
-    state.friend = data;
-    state.demoFriend = false;
-    saveState();
-  } catch {
-    // Ignore malformed hash
-  }
-}
-
-function formatHMS(sec) {
-  const h = String(Math.floor(sec / 3600)).padStart(2, "0");
-  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
-  const s = String(sec % 60).padStart(2, "0");
-  return `${h}:${m}:${s}`;
+function completedTierOne(progress = state.progress) {
+  const chapters = getChapters().filter((chapter) => chapter.tier === 1);
+  const complete = chapters.filter((chapter) => {
+    const item = progress[chapter.id] || {};
+    return item.rev && item.pyq;
+  }).length;
+  return `${complete}/${chapters.length}`;
 }
 
 function updateCountdown() {
-  const diff = new Date(TARGET_ISO).getTime() - Date.now();
-  const clamped = Math.max(0, diff);
-  const days = Math.floor(clamped / 86400000);
-  const hours = Math.floor((clamped % 86400000) / 3600000);
-  const mins = Math.floor((clamped % 3600000) / 60000);
-  const secs = Math.floor((clamped % 60000) / 1000);
-
-  document.getElementById("cd-days").textContent = String(days);
-  document.getElementById("cd-hours").textContent = String(hours).padStart(2, "0");
-  document.getElementById("cd-mins").textContent = String(mins).padStart(2, "0");
-  document.getElementById("cd-secs").textContent = String(secs).padStart(2, "0");
+  const target = new Date(`${state.examDate}T09:00:00+05:30`).getTime();
+  const diff = Math.max(0, target - Date.now());
+  const units = {
+    "cd-days": Math.floor(diff / 86400000),
+    "cd-hours": Math.floor((diff % 86400000) / 3600000),
+    "cd-mins": Math.floor((diff % 3600000) / 60000),
+    "cd-secs": Math.floor((diff % 60000) / 1000)
+  };
+  for (const [id, value] of Object.entries(units)) {
+    document.getElementById(id).textContent = id === "cd-days" ? String(value) : String(value).padStart(2, "0");
+  }
 }
 
 function renderStats() {
   const pct = calcPct();
+  const overallProgress = document.getElementById("overall-progress");
   document.getElementById("overall-pct").textContent = `${pct}%`;
   document.getElementById("overall-bar").style.width = `${pct}%`;
+  overallProgress.setAttribute("aria-valuenow", String(pct));
 
-  const subjects = ["Physics", "Chemistry", "Maths"];
   const metricsEl = document.getElementById("subject-metrics");
-  metricsEl.innerHTML = subjects.map((sub) => {
-    const list = CHAPTERS.filter((c) => c.subject === sub);
+  metricsEl.replaceChildren();
+  for (const subject of SUBJECTS) {
+    const chapters = getChapters().filter((chapter) => chapter.subject === subject);
     let done = 0;
-    for (const ch of list) {
-      const p = state.progress[ch.id] || {};
-      if (p.rev) done++;
-      if (p.pyq) done++;
+    for (const chapter of chapters) {
+      const item = state.progress[chapter.id] || {};
+      if (item.rev) done++;
+      if (item.pyq) done++;
     }
-    const subPct = Math.round((done / (list.length * 2)) * 100);
-    return `<div class="metric"><span>${sub}</span><strong>${subPct}%</strong></div>`;
-  }).join("");
+    const metric = document.createElement("div");
+    metric.className = "metric";
+    const label = document.createElement("span");
+    label.textContent = subject;
+    const value = document.createElement("strong");
+    value.textContent = `${chapters.length ? Math.round((done / (chapters.length * 2)) * 100) : 0}%`;
+    metric.append(label, value);
+    metricsEl.append(metric);
+  }
 
-  const mins = getTodayMinutes();
-  document.getElementById("today-logged").textContent = `${mins}m / ${DAILY_GOAL_MIN}m`;
-  document.getElementById("goal-bar").style.width = `${Math.min(100, (mins / DAILY_GOAL_MIN) * 100)}%`;
+  const minutes = getTodayMinutes();
+  document.getElementById("today-logged").textContent = `${minutes}m`;
+  document.getElementById("daily-goal").value = String(state.dailyGoalMinutes);
+  const goalPercent = Math.min(100, Math.round((minutes / state.dailyGoalMinutes) * 100));
+  document.getElementById("goal-bar").style.width = `${goalPercent}%`;
+  document.getElementById("goal-progress").setAttribute("aria-valuenow", String(goalPercent));
+  document.getElementById("subject-today").textContent = SUBJECTS
+    .map((subject) => `${subject}: ${getTodayLog().subjects[subject]}m`)
+    .join(" · ");
+  renderGuidance();
+  renderWeekChart();
+  renderFriendRoom();
 }
 
-function renderFriendBox() {
-  const youPct = calcPct();
-  const youMins = getTodayMinutes();
-  document.getElementById("you-stat").textContent = `${youPct}% • ${youMins}m today`;
+function renderGuidance() {
+  const chapters = getChapters();
+  const next = SUBJECTS.map((subject) => chapters.find((chapter) => (
+    chapter.subject === subject
+    && chapter.tier === 1
+    && !(state.progress[chapter.id]?.rev && state.progress[chapter.id]?.pyq)
+  ))).find(Boolean);
+  const activeIds = new Set(chapters.map((chapter) => chapter.id));
+  const dueCount = Object.entries(state.reviewDue).filter(([id, date]) => activeIds.has(id) && date <= todayKey()).length;
+  const guidance = dueCount
+    ? `You have ${dueCount} chapter review${dueCount === 1 ? "" : "s"} due. Clear one short revision before picking up a new topic.`
+    : next
+      ? `A useful next move: ${next.subject} — ${next.name}. Try a focused 25-minute review, then a small PYQ set. Check off each part when it is genuinely done.`
+      : chapters.length
+        ? "You have completed the Tier 1 revision and PYQ checklist. Review your mock mistakes, then choose the next chapter that best fits your current plan."
+        : "Add a chapter that matches what you are studying next.";
+  document.getElementById("daily-guidance").textContent = guidance;
+  const goal = state.dailyGoalMinutes;
+  const logged = getTodayMinutes();
+  document.getElementById("streak-note").textContent = logged >= goal
+    ? "Daily goal reached — nice work"
+    : `${Math.max(0, goal - logged)}m to your daily goal`;
+}
 
-  const friend = state.demoFriend
-    ? { name: "Demo Partner", pct: Math.min(100, youPct + 8), minsToday: 420 }
-    : state.friend;
+function renderWeekChart() {
+  const chart = document.getElementById("week-chart");
+  chart.replaceChildren();
+  const today = new Date();
+  let weeklyTotal = 0;
+  for (let offset = 6; offset >= 0; offset--) {
+    const date = new Date(today);
+    date.setDate(today.getDate() - offset);
+    const key = todayKey(date);
+    const log = state.logs[key] || blankDay();
+    weeklyTotal += log.total;
+    const column = document.createElement("div");
+    column.className = "day-column";
+    column.setAttribute("aria-label", `${key}: ${log.total} study minutes`);
+    const bars = document.createElement("div");
+    bars.className = "stacked-bars";
+    const max = Math.max(state.dailyGoalMinutes, ...Object.values(state.logs).map((day) => normalizeDay(day).total), 1);
+    for (const subject of SUBJECTS) {
+      const bar = document.createElement("span");
+      bar.className = `day-bar ${subject.toLowerCase()}`;
+      const height = log.total ? Math.max(2, (log.subjects[subject] / max) * 100) : 0;
+      bar.style.height = `${height}%`;
+      bars.append(bar);
+    }
+    const value = document.createElement("small");
+    value.textContent = log.total ? `${log.total}m` : "—";
+    const label = document.createElement("span");
+    label.textContent = new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "Asia/Kolkata" }).format(date);
+    column.append(bars, value, label);
+    chart.append(column);
+  }
+  document.getElementById("weekly-total").textContent = `${Math.round(weeklyTotal / 60 * 10) / 10}h this week`;
+}
 
-  document.getElementById("friend-title").textContent = friend?.name || "Friend";
-  document.getElementById("friend-stat").textContent = friend
-    ? `${friend.pct}% • ${friend.minsToday}m today`
-    : "Paste a #sync link or code";
+function renderMockList() {
+  const list = document.getElementById("mock-list");
+  list.replaceChildren();
+  const mocks = [...state.mocks].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  if (!mocks.length) {
+    const empty = document.createElement("li");
+    empty.className = "empty-state";
+    empty.textContent = "No mocks logged yet. Add one after your next test.";
+    list.append(empty);
+    return;
+  }
+  for (const mock of mocks) {
+    const item = document.createElement("li");
+    const date = document.createElement("span");
+    date.textContent = new Date(`${mock.date}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    const score = document.createElement("strong");
+    score.textContent = `${mock.score} / ${mock.total}`;
+    const details = document.createElement("span");
+    const accuracy = Number.isInteger(mock.correct) && Number.isInteger(mock.incorrect)
+      ? ` · ${Math.round((mock.correct / Math.max(1, mock.correct + mock.incorrect)) * 100)}% accuracy`
+      : "";
+    details.textContent = `${Math.round((mock.score / mock.total) * 100)}% score${accuracy}${mock.note ? ` · ${mock.note}` : ""}`;
+    item.append(date, score, details);
+    list.append(item);
+  }
 }
 
 function renderChecklist() {
-  const q = document.getElementById("search-input").value.trim().toLowerCase();
-  const subFilter = document.getElementById("filter-subject").value;
+  const query = document.getElementById("search-input").value.trim().toLowerCase();
+  const subjectFilter = document.getElementById("filter-subject").value;
   const tierFilter = document.getElementById("filter-tier").value;
   const container = document.getElementById("checklist-container");
-
-  const filtered = CHAPTERS.filter((c) => {
-    if (subFilter !== "ALL" && c.subject !== subFilter) return false;
-    if (tierFilter !== "ALL" && String(c.tier) !== tierFilter) return false;
-    if (q && !c.name.toLowerCase().includes(q) && !c.note.toLowerCase().includes(q)) return false;
-    return true;
+  const allChapters = getChapters();
+  const filtered = allChapters.filter((chapter) => {
+    if (subjectFilter !== "ALL" && chapter.subject !== subjectFilter) return false;
+    if (tierFilter !== "ALL" && String(chapter.tier) !== tierFilter) return false;
+    return !query || chapter.name.toLowerCase().includes(query) || chapter.note.toLowerCase().includes(query);
   });
 
-  const groups = [];
-  for (const sub of ["Physics", "Chemistry", "Maths"]) {
+  container.replaceChildren();
+  for (const subject of SUBJECTS) {
     for (const tier of [1, 2, 3]) {
-      const items = filtered.filter((c) => c.subject === sub && c.tier === tier);
-      if (items.length) groups.push({ title: `${sub} — Tier ${tier}`, items });
+      const chapters = filtered.filter((chapter) => chapter.subject === subject && chapter.tier === tier);
+      if (!chapters.length) continue;
+      const group = document.createElement("section");
+      const heading = document.createElement("h3");
+      heading.className = "group-title";
+      heading.textContent = `${subject} — Tier ${tier}`;
+      group.append(heading);
+      for (const chapter of chapters) {
+        const progress = state.progress[chapter.id] || {};
+        const row = document.createElement("div");
+        row.className = "chapter-row";
+        const details = document.createElement("div");
+        details.className = "chapter-row-main";
+        const name = document.createElement("div");
+        name.className = "chapter-name";
+        name.textContent = chapter.name;
+        const note = document.createElement("div");
+        note.className = "chapter-note";
+        note.textContent = chapter.note;
+        details.append(name, note);
+        const reviewDate = state.reviewDue[chapter.id];
+        if (reviewDate) {
+          const reminder = document.createElement("div");
+          reminder.className = "review-reminder";
+          reminder.textContent = reviewDate <= todayKey() ? "Revision reminder due" : `Review again on ${reviewDate}`;
+          details.append(reminder);
+          if (reviewDate <= todayKey() && progress.rev) {
+            const reviewedButton = document.createElement("button");
+            reviewedButton.type = "button";
+            reviewedButton.className = "reviewed-button";
+            reviewedButton.dataset.reviewId = chapter.id;
+            reviewedButton.textContent = "Reviewed — remind me in 7 days";
+            details.append(reviewedButton);
+          }
+        }
+        const checks = document.createElement("div");
+        checks.className = "checks";
+        for (const [field, labelText] of [["rev", "Rev"], ["pyq", "PYQ"]]) {
+          const label = document.createElement("label");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.dataset.id = chapter.id;
+          input.dataset.field = field;
+          input.checked = progress[field] === true;
+          label.append(input, document.createTextNode(labelText));
+          checks.append(label);
+        }
+        const pyqCount = document.createElement("label");
+        pyqCount.className = "pyq-count-label";
+        pyqCount.append(document.createTextNode("PYQs"));
+        const pyqInput = document.createElement("input");
+        pyqInput.type = "number";
+        pyqInput.min = "0";
+        pyqInput.max = "10000";
+        pyqInput.step = "1";
+        pyqInput.className = "pyq-count";
+        pyqInput.dataset.id = chapter.id;
+        pyqInput.dataset.field = "pyqCount";
+        pyqInput.value = String(progress.pyqCount || 0);
+        pyqInput.setAttribute("aria-label", `${chapter.name} PYQs attempted`);
+        pyqCount.append(pyqInput);
+        checks.append(pyqCount);
+        const actions = document.createElement("div");
+        actions.className = "chapter-actions";
+        actions.append(checks);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "chapter-remove ghost";
+        remove.dataset.removeId = chapter.id;
+        remove.textContent = CHAPTER_IDS.has(chapter.id) ? "Hide" : "Delete";
+        remove.setAttribute("aria-label", `${CHAPTER_IDS.has(chapter.id) ? "Hide" : "Delete"} ${chapter.name}`);
+        actions.append(remove);
+        row.append(details, actions);
+        group.append(row);
+      }
+      container.append(group);
     }
   }
+  if (!filtered.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "No chapters match those filters.";
+    container.append(empty);
+  }
 
-  container.innerHTML = groups.map((g) => `
-    <div>
-      <h3 class="group-title">${g.title}</h3>
-      ${g.items.map((ch) => {
-        const p = state.progress[ch.id] || {};
-        return `
-          <div class="chapter-row">
-            <div>
-              <div class="chapter-name">${ch.name}</div>
-              <div class="chapter-note">${ch.note}</div>
-            </div>
-            <div class="checks">
-              <label><input type="checkbox" data-id="${ch.id}" data-field="rev" ${p.rev ? "checked" : ""} /> Rev</label>
-              <label><input type="checkbox" data-id="${ch.id}" data-field="pyq" ${p.pyq ? "checked" : ""} /> PYQ</label>
-            </div>
-          </div>
-        `;
-      }).join("")}
-    </div>
-  `).join("");
+  const hidden = CHAPTERS.filter((chapter) => state.hiddenChapterIds.includes(chapter.id));
+  const hiddenPanel = document.getElementById("hidden-chapters-panel");
+  hiddenPanel.hidden = hidden.length === 0;
+  document.getElementById("hidden-chapters-summary").textContent = `Hidden built-in chapters (${hidden.length})`;
+  const hiddenList = document.getElementById("hidden-chapter-list");
+  hiddenList.replaceChildren();
+  for (const chapter of hidden) {
+    const item = document.createElement("div");
+    item.className = "hidden-chapter-item";
+    const name = document.createElement("span");
+    name.textContent = `${chapter.subject} · ${chapter.name}`;
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.className = "btn ghost";
+    restore.dataset.restoreId = chapter.id;
+    restore.textContent = "Restore";
+    item.append(name, restore);
+    hiddenList.append(item);
+  }
+}
+
+function roomStatus(message, isError = false) {
+  const status = document.getElementById("connection-status");
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+}
+
+function cleanRoomListeners() {
+  for (const unsubscribe of roomListeners) unsubscribe();
+  roomListeners = [];
+  if (publishTimeout) clearTimeout(publishTimeout);
+  publishTimeout = null;
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = null;
+}
+
+function roomDocument(roomId = activeRoom) {
+  return firestore.collection("studyRooms").doc(roomId);
+}
+
+function isFirebaseConfigured() {
+  const config = window.FIREBASE_CONFIG;
+  return Boolean(config && ["apiKey", "authDomain", "projectId", "appId"].every((key) => (
+    typeof config[key] === "string" && config[key] && !config[key].includes("YOUR_")
+  )));
+}
+
+function updateRoomUrl(roomId) {
+  const url = new URL(location.href);
+  url.hash = roomId ? `room=${roomId}` : "";
+  history.replaceState(null, "", url);
+}
+
+function makeRoomId() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+}
+
+async function ensureFirebase() {
+  if (!firebaseReadyPromise) {
+    firebaseReadyPromise = (async () => {
+      if (!window.firebase) {
+        throw new Error("Firebase SDK did not load. Check your connection and reload the page.");
+      }
+      if (!isFirebaseConfigured()) {
+        throw new Error("Room sync is not configured. See README.md for the Firebase setup.");
+      }
+      const config = window.FIREBASE_CONFIG;
+      firebaseApp = firebase.apps.length
+        ? firebase.app()
+        : firebase.initializeApp(config);
+      firebaseAuth = firebaseApp.auth();
+      firestore = firebaseApp.firestore();
+      await new Promise((resolve, reject) => {
+        let unsubscribe;
+        unsubscribe = firebaseAuth.onAuthStateChanged((user) => {
+          if (unsubscribe) unsubscribe();
+          firebaseUser = user;
+          resolve();
+        }, (error) => {
+          if (unsubscribe) unsubscribe();
+          reject(error);
+        });
+      });
+      if (!firebaseUser) {
+        const credential = await firebaseAuth.signInAnonymously();
+        firebaseUser = credential.user;
+      }
+    })().catch((error) => {
+      firebaseReadyPromise = null;
+      throw error;
+    });
+  }
+  return firebaseReadyPromise;
+}
+
+function memberSnapshot() {
+  const log = getTodayLog();
+  const mock = [...state.mocks].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const latestMock = mock ? {
+    date: mock.date,
+    score: mock.score,
+    total: mock.total,
+    accuracy: Number.isInteger(mock.correct) && Number.isInteger(mock.incorrect)
+      ? Math.round((mock.correct / Math.max(1, mock.correct + mock.incorrect)) * 100)
+      : null
+  } : null;
+  const subjectProgress = Object.fromEntries(SUBJECTS.map((subject) => {
+    const chapters = getChapters().filter((chapter) => chapter.subject === subject);
+    const completed = chapters.reduce((count, chapter) => {
+      const item = state.progress[chapter.id] || {};
+      return count + Number(Boolean(item.rev)) + Number(Boolean(item.pyq));
+    }, 0);
+    return [subject, chapters.length ? Math.round((completed / (chapters.length * 2)) * 100) : 0];
+  }));
+  return {
+    name: state.name || "Study partner",
+    pct: calcPct(),
+    tierOne: completedTierOne(),
+    pyqsAttempted: totalPyqsAttempted(),
+    subjectProgress,
+    date: todayKey(),
+    minsToday: log.total,
+    subjectMinutes: log.subjects,
+    latestMock,
+    chapterProgress: getChapters().map((chapter) => ({
+      ...chapter,
+      rev: state.progress[chapter.id]?.rev === true,
+      pyq: state.progress[chapter.id]?.pyq === true,
+      pyqCount: Number(state.progress[chapter.id]?.pyqCount) || 0
+    }))
+  };
+}
+
+function publishRoomState() {
+  if (!activeRoom || !firebaseUser) return;
+  if (publishTimeout) clearTimeout(publishTimeout);
+  publishTimeout = setTimeout(() => {
+    roomDocument().collection("members").doc(firebaseUser.uid).set({
+      ...memberSnapshot(),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true })
+      .then(() => roomStatus("Live room synced"))
+      .catch((error) => roomStatus(`Room update failed: ${error.message}`, true));
+  }, 180);
+}
+
+function renderFriendRoom() {
+  const list = document.getElementById("members-list");
+  const active = Boolean(activeRoom && firebaseUser);
+  document.getElementById("copy-invite").disabled = !active;
+  document.getElementById("leave-room").hidden = !active;
+  const invite = document.getElementById("room-invite");
+  if (active) {
+    invite.hidden = false;
+    document.getElementById("invite-url").value = buildInviteUrl();
+    document.getElementById("room-code").value = activeRoom;
+  } else {
+    invite.hidden = true;
+    document.getElementById("invite-url").value = "";
+  }
+
+  list.replaceChildren();
+  if (!active) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Create a room to invite your study partner.";
+    list.append(empty);
+    return;
+  }
+
+  const members = Object.entries(roomMembers).sort(([a], [b]) => (
+    a === firebaseUser.uid ? -1 : b === firebaseUser.uid ? 1 : 0
+  ));
+  if (!members.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Connecting to your room…";
+    list.append(empty);
+    return;
+  }
+  for (const [uid, member] of members) {
+    if (!member || typeof member !== "object") continue;
+    const box = document.createElement("article");
+    box.className = "compare-box";
+    const title = document.createElement("div");
+    title.className = "compare-title";
+    title.textContent = `${member.name || "Study partner"}${uid === firebaseUser.uid ? " (you)" : ""}`;
+    const stat = document.createElement("div");
+    stat.className = "compare-stat";
+    const isToday = member.date === todayKey();
+    stat.textContent = `${Number(member.pct) || 0}% checklist · ${isToday ? Number(member.minsToday) || 0 : 0}m today · Tier 1 ${member.tierOne || "0/0"} · ${Number(member.pyqsAttempted) || 0} PYQs`;
+    const online = document.createElement("div");
+    online.className = "member-presence";
+    const updatedAt = typeof member.updatedAt?.toMillis === "function" ? member.updatedAt.toMillis() : 0;
+    online.textContent = Date.now() - updatedAt < 90000 ? "Online now" : "Last shared progress saved";
+    box.append(title, stat, online);
+    if (member.latestMock && member.latestMock.date) {
+      const mock = document.createElement("div");
+      mock.className = "member-mock";
+      const accuracy = Number.isFinite(member.latestMock.accuracy) ? ` · ${member.latestMock.accuracy}% accuracy` : "";
+      mock.textContent = `Latest mock: ${member.latestMock.score}/${member.latestMock.total}${accuracy}`;
+      box.append(mock);
+    }
+    if (member.subjectMinutes && member.date === todayKey()) {
+      const subjects = document.createElement("div");
+      subjects.className = "member-presence";
+      subjects.textContent = SUBJECTS.map((subject) => `${subject} ${Number(member.subjectMinutes[subject]) || 0}m`).join(" · ");
+      box.append(subjects);
+    }
+    if (Array.isArray(member.chapterProgress) && member.chapterProgress.length) {
+      const details = document.createElement("details");
+      details.className = "member-chapters";
+      const summary = document.createElement("summary");
+      summary.textContent = `Chapter checklist (${member.chapterProgress.length})`;
+      const chapterList = document.createElement("ul");
+      for (const chapter of member.chapterProgress) {
+        if (!chapter || typeof chapter.name !== "string") continue;
+        const item = document.createElement("li");
+        const statuses = [
+          chapter.rev ? "Rev" : "",
+          chapter.pyq ? "PYQ complete" : "",
+          Number(chapter.pyqCount) > 0 ? `${Number(chapter.pyqCount)} PYQs` : ""
+        ].filter(Boolean);
+        item.textContent = `${chapter.subject}: ${chapter.name} — ${statuses.join(", ") || "Not started"}`;
+        chapterList.append(item);
+      }
+      details.append(summary, chapterList);
+      box.append(details);
+    }
+    list.append(box);
+  }
+  if (members.length < 2) {
+    const waiting = document.createElement("div");
+    waiting.className = "empty-state";
+    waiting.textContent = "Waiting for your friend to join with the invite code.";
+    list.append(waiting);
+  }
+}
+
+async function seedRoomChapters(roomId, chapters) {
+  if (!chapters.length) return;
+  const collection = roomDocument(roomId).collection("chapters");
+  const existing = await collection.get();
+  const existingIds = new Set(existing.docs.map((chapter) => chapter.id));
+  await Promise.all(chapters.filter((chapter) => !existingIds.has(chapter.id)).map((chapter) => (
+    collection.doc(chapter.id).set(chapter)
+  )));
+}
+
+function attachRoomListeners(roomId, chapterSeeds = []) {
+  cleanRoomListeners();
+  activeRoom = roomId;
+  state.roomId = roomId;
+  roomMembers = {};
+  updateRoomUrl(roomId);
+  saveState();
+  document.getElementById("room-code").value = roomId;
+
+  const roomRef = roomDocument(roomId);
+  roomListeners.push(roomRef.onSnapshot((snapshot) => {
+    if (!snapshot.exists) {
+      roomStatus("This room no longer exists.", true);
+      return;
+    }
+    const memberIds = snapshot.data().memberUids;
+    if (!Array.isArray(memberIds) || !memberIds.includes(firebaseUser.uid)) {
+      cleanRoomListeners();
+      activeRoom = null;
+      state.roomId = "";
+      roomMembers = {};
+      saveState();
+      updateRoomUrl("");
+      renderFriendRoom();
+      roomStatus("You are no longer a member of this room.", true);
+    }
+  }, (error) => roomStatus(`Room update failed: ${error.message}`, true)));
+
+  roomListeners.push(roomRef.collection("members").onSnapshot((snapshot) => {
+    roomMembers = Object.fromEntries(snapshot.docs.map((doc) => [doc.id, doc.data()]));
+    renderFriendRoom();
+  }, (error) => roomStatus(`Member sync failed: ${error.message}`, true)));
+
+  roomListeners.push(roomRef.collection("chapters").onSnapshot((snapshot) => {
+    state.customChapters = normalizeCustomChapters(snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })));
+    saveState();
+    renderChecklist();
+    renderStats();
+    publishRoomState();
+  }, (error) => roomStatus(`Chapter sync failed: ${error.message}`, true)));
+
+  renderFriendRoom();
+  publishRoomState();
+  heartbeatTimer = setInterval(publishRoomState, 30000);
+  seedRoomChapters(roomId, chapterSeeds)
+    .catch((error) => roomStatus(`Room connected, but custom chapters could not sync: ${error.message}`, true));
+}
+
+async function connectRoom(roomId, { create = false } = {}) {
+  const code = roomId.trim().toUpperCase();
+  if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) {
+    roomStatus("Enter a valid 6-character room code.", true);
+    return;
+  }
+  if (activeRoom && activeRoom !== code) {
+    roomStatus("Leave your current room before joining another one.", true);
+    return;
+  }
+  roomStatus("Connecting to room…");
+  try {
+    await ensureFirebase();
+    const roomRef = roomDocument(code);
+    if (!create) {
+      await firestore.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(roomRef);
+        if (!snapshot.exists) throw new Error("Room not found. Check the invite code.");
+        const members = snapshot.data().memberUids;
+        if (!Array.isArray(members)) throw new Error("This room has invalid member data.");
+        if (members.includes(firebaseUser.uid)) return;
+        if (members.length >= 2) throw new Error("This room already has two members.");
+        transaction.update(roomRef, {
+          memberUids: firebase.firestore.FieldValue.arrayUnion(firebaseUser.uid)
+        });
+      });
+    }
+    const localChapters = [...state.customChapters];
+    attachRoomListeners(code, localChapters);
+  } catch (error) {
+    roomStatus(error.message || "Could not connect to the room.", true);
+  }
+}
+
+async function createRoom() {
+  if (roomOperationPending) return;
+  if (activeRoom) {
+    roomStatus("Leave your current room before creating another one.", true);
+    return;
+  }
+  roomOperationPending = true;
+  document.getElementById("create-room").disabled = true;
+  document.getElementById("join-room").disabled = true;
+  const chapterSeeds = [...state.customChapters];
+  try {
+    await ensureFirebase();
+    let createdCode = "";
+    for (let attempt = 0; attempt < 5 && !createdCode; attempt++) {
+      const code = makeRoomId();
+      const ref = roomDocument(code);
+      const created = await firestore.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (snapshot.exists) return false;
+        transaction.set(ref, {
+          code,
+          memberUids: [firebaseUser.uid],
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        return true;
+      });
+      if (created) createdCode = code;
+    }
+    if (!createdCode) throw new Error("Could not reserve a room code. Please try again.");
+    attachRoomListeners(createdCode, chapterSeeds);
+    roomStatus("Room ready. Copy the invite link and send it to your friend.");
+  } catch (error) {
+    roomStatus(error.message || "Room creation failed.", true);
+  } finally {
+    roomOperationPending = false;
+    document.getElementById("create-room").disabled = false;
+    document.getElementById("join-room").disabled = false;
+  }
+}
+
+async function joinRoom() {
+  if (roomOperationPending) return;
+  roomOperationPending = true;
+  document.getElementById("create-room").disabled = true;
+  document.getElementById("join-room").disabled = true;
+  try {
+    await connectRoom(document.getElementById("room-code").value);
+  } finally {
+    roomOperationPending = false;
+    document.getElementById("create-room").disabled = false;
+    document.getElementById("join-room").disabled = false;
+  }
+}
+
+async function leaveRoom() {
+  const leavingRoom = activeRoom;
+  const leavingUser = firebaseUser;
+  cleanRoomListeners();
+  activeRoom = null;
+  roomMembers = {};
+  state.roomId = "";
+  saveState();
+  updateRoomUrl("");
+  renderFriendRoom();
+  if (leavingRoom && leavingUser) {
+    try {
+      const ref = roomDocument(leavingRoom);
+      const snapshot = await ref.get();
+      if (snapshot.exists) {
+        const members = snapshot.data().memberUids || [];
+        if (members.includes(leavingUser.uid)) {
+          await firestore.runTransaction(async (transaction) => {
+            const current = await transaction.get(ref);
+            if (!current.exists) return;
+            const currentMembers = current.data().memberUids || [];
+            if (!currentMembers.includes(leavingUser.uid)) return;
+            transaction.delete(ref.collection("members").doc(leavingUser.uid));
+            if (currentMembers.length === 1) {
+              transaction.delete(ref);
+            } else {
+              transaction.update(ref, {
+                memberUids: firebase.firestore.FieldValue.arrayRemove(leavingUser.uid)
+              });
+            }
+          });
+        }
+      }
+    } catch (error) {
+      roomStatus(`You left this device's room view, but could not free the room seat: ${error.message}`, true);
+      return;
+    }
+  }
+  roomStatus("You left the room.");
+}
+
+function buildInviteUrl(roomId = activeRoom) {
+  const url = new URL(location.href);
+  url.hash = `room=${roomId}`;
+  return url.toString();
+}
+
+async function copyInvite() {
+  if (!activeRoom) return;
+  const inviteUrl = buildInviteUrl();
+  try {
+    await navigator.clipboard.writeText(inviteUrl);
+    roomStatus("Invite link copied — send it privately to your friend.");
+  } catch {
+    const input = document.getElementById("invite-url");
+    input.focus();
+    input.select();
+    roomStatus("Clipboard unavailable. The invite link is selected below; copy it manually.");
+  }
+}
+
+function addMinutes(minutes, subject = state.timer.subject) {
+  if (!Number.isFinite(minutes) || minutes <= 0 || !SUBJECTS.includes(subject)) return;
+  const log = getTodayLog();
+  log.total += minutes;
+  log.subjects[subject] += minutes;
+  saveState();
+  renderStats();
+  publishRoomState();
+}
+
+function startTimer() {
+  if (state.timer.startedAt) {
+    state.timer.elapsedMs = getElapsedMs();
+    state.timer.startedAt = null;
+    document.getElementById("timer-toggle").textContent = "Resume";
+  } else {
+    state.timer.startedAt = Date.now();
+    document.getElementById("timer-toggle").textContent = "Pause";
+  }
+  saveState();
+  renderTimer();
+}
+
+function renderTimer() {
+  const totalSeconds = Math.floor(getElapsedMs() / 1000);
+  const hours = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
+  const minutes = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  document.getElementById("timer-display").textContent = `${hours}:${minutes}:${seconds}`;
+  document.getElementById("timer-toggle").textContent = state.timer.startedAt
+    ? "Pause"
+    : totalSeconds > 0 ? "Resume" : "Start";
+  document.getElementById("timer-subject").disabled = Boolean(state.timer.startedAt);
+}
+
+function logTimer() {
+  const minutes = Math.round(getElapsedMs() / 60000);
+  state.timer.elapsedMs = 0;
+  state.timer.startedAt = null;
+  saveState();
+  if (minutes > 0) addMinutes(minutes, state.timer.subject);
+  renderTimer();
+}
+
+function discardTimer() {
+  state.timer.elapsedMs = 0;
+  state.timer.startedAt = null;
+  saveState();
+  renderTimer();
+}
+
+function exportBackup() {
+  try {
+    const backup = { ...state, roomId: "" };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const downloadUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = `jee2027-backup-${todayKey()}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    storageWarning = "Backup downloaded. It does not include your room invite code.";
+    renderStorageNotice();
+  } catch (error) {
+    storageWarning = `Could not export backup: ${error.message}`;
+    renderStorageNotice();
+  }
+}
+
+async function importBackup(file) {
+  if (!file) return;
+  try {
+    if (file.size > 1000000) throw new Error("Backup file is larger than 1 MB.");
+    const importedData = JSON.parse(await file.text());
+    if (!importedData || typeof importedData !== "object" || Array.isArray(importedData)
+        || !("progress" in importedData) || !("logs" in importedData)) {
+      throw new Error("This file does not look like a planner backup.");
+    }
+    const roomChapters = [...state.customChapters];
+    state = normalizeState(importedData);
+    if (activeRoom) state.customChapters = roomChapters;
+    state.roomId = activeRoom || "";
+    const saved = saveState();
+    renderChecklist();
+    renderStats();
+    renderMockList();
+    renderTimer();
+    document.getElementById("user-name").value = state.name;
+    document.getElementById("timer-subject").value = state.timer.subject;
+    document.getElementById("exam-date").value = state.examDate;
+    if (saved) {
+      storageWarning = "Backup imported successfully.";
+      renderStorageNotice();
+    }
+    publishRoomState();
+  } catch (error) {
+    storageWarning = `Could not import backup: ${error.message}`;
+    renderStorageNotice();
+  } finally {
+    document.getElementById("backup-file").value = "";
+  }
+}
+
+function makeCustomChapterId() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return `custom-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function chapterNotice(message, isError = false) {
+  const notice = document.getElementById("chapter-status");
+  notice.textContent = message;
+  notice.classList.toggle("error", isError);
+}
+
+async function removeChapter(id) {
+  const chapter = getChapters().find((item) => item.id === id);
+  if (!chapter) return;
+  const isBuiltIn = CHAPTER_IDS.has(id);
+  const action = isBuiltIn ? "hide this chapter from your plan" : "delete this custom chapter";
+  if (!window.confirm(`Are you sure you want to ${action}?`)) return;
+
+  if (isBuiltIn) {
+    state.hiddenChapterIds = [...new Set([...state.hiddenChapterIds, id])];
+    saveState();
+    renderChecklist();
+    renderStats();
+    publishRoomState();
+    return;
+  }
+
+  if (activeRoom) {
+    try {
+      await roomDocument().collection("chapters").doc(id).delete();
+      state.customChapters = state.customChapters.filter((item) => item.id !== id);
+      delete state.progress[id];
+      delete state.reviewDue[id];
+      saveState();
+      renderChecklist();
+      renderStats();
+      publishRoomState();
+    } catch (error) {
+      roomStatus(`Could not delete the shared chapter: ${error.message}`, true);
+    }
+    return;
+  }
+
+  state.customChapters = state.customChapters.filter((item) => item.id !== id);
+  delete state.progress[id];
+  delete state.reviewDue[id];
+  saveState();
+  renderChecklist();
+  renderStats();
+}
+
+async function addChapter(event) {
+  event.preventDefault();
+  const name = document.getElementById("chapter-name").value.trim();
+  const subject = document.getElementById("chapter-subject").value;
+  const tier = Number(document.getElementById("chapter-tier").value);
+  const note = document.getElementById("chapter-note").value.trim();
+  if (!name || name.length > 80 || !SUBJECTS.includes(subject) || ![1, 2, 3].includes(tier)) return;
+  if (getChapters().some((chapter) => (
+    chapter.subject === subject && chapter.name.toLowerCase() === name.toLowerCase()
+  ))) {
+    chapterNotice("That chapter is already in this subject's plan.", true);
+    return;
+  }
+  const chapter = { id: makeCustomChapterId(), subject, tier, name, note: note.slice(0, 120) };
+  state.customChapters.push(chapter);
+  saveState();
+  renderChecklist();
+  renderStats();
+  if (activeRoom) {
+    try {
+      await roomDocument().collection("chapters").doc(chapter.id).set(chapter);
+      publishRoomState();
+      chapterNotice("Chapter added and shared with your study partner.");
+    } catch (error) {
+      state.customChapters = state.customChapters.filter((item) => item.id !== chapter.id);
+      delete state.progress[chapter.id];
+      saveState();
+      renderChecklist();
+      renderStats();
+      chapterNotice(`Chapter was not shared to the room: ${error.message}`, true);
+      return;
+    }
+  } else {
+    chapterNotice("Chapter added to your local plan. It will be shared if you create or join a room.");
+  }
+  document.getElementById("chapter-form").reset();
 }
 
 function bindEvents() {
-  document.getElementById("checklist-container").addEventListener("change", (e) => {
-    const el = e.target;
-    if (!el.matches("input[type='checkbox']")) return;
-    const id = el.dataset.id;
-    const field = el.dataset.field;
-    state.progress[id] = { ...(state.progress[id] || {}), [field]: el.checked };
+  document.getElementById("checklist-container").addEventListener("change", (event) => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !["checkbox", "number"].includes(input.type)) return;
+    const { id, field } = input.dataset;
+    if (!hasChapterId(id) || !["rev", "pyq", "pyqCount"].includes(field)) return;
+    if (field === "pyqCount") {
+      const count = Number(input.value);
+      if (!Number.isInteger(count) || count < 0 || count > 10000) {
+        input.value = String(state.progress[id]?.pyqCount || 0);
+        return;
+      }
+      state.progress[id] = { ...(state.progress[id] || {}), pyqCount: count };
+    } else {
+      state.progress[id] = { ...(state.progress[id] || {}), [field]: input.checked };
+    }
+    if (field === "rev") {
+      if (input.checked) state.reviewDue[id] = addDays(todayKey(), 7);
+      else delete state.reviewDue[id];
+    }
     saveState();
+    renderChecklist();
     renderStats();
-    renderFriendBox();
+    publishRoomState();
   });
 
+  document.getElementById("checklist-container").addEventListener("click", (event) => {
+    const reviewButton = event.target.closest("button[data-review-id]");
+    if (reviewButton && hasChapterId(reviewButton.dataset.reviewId)) {
+      state.reviewDue[reviewButton.dataset.reviewId] = addDays(todayKey(), 7);
+      saveState();
+      renderChecklist();
+      renderStats();
+      return;
+    }
+    const removeButton = event.target.closest("button[data-remove-id]");
+    if (removeButton && hasChapterId(removeButton.dataset.removeId)) removeChapter(removeButton.dataset.removeId);
+  });
+
+  document.getElementById("hidden-chapter-list").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-restore-id]");
+    if (!button || !CHAPTER_IDS.has(button.dataset.restoreId)) return;
+    state.hiddenChapterIds = state.hiddenChapterIds.filter((id) => id !== button.dataset.restoreId);
+    saveState();
+    renderChecklist();
+    renderStats();
+    publishRoomState();
+  });
+
+  document.getElementById("chapter-form").addEventListener("submit", addChapter);
   for (const id of ["search-input", "filter-subject", "filter-tier"]) {
     document.getElementById(id).addEventListener("input", renderChecklist);
     document.getElementById(id).addEventListener("change", renderChecklist);
   }
 
-  document.getElementById("user-name").value = state.name || "";
-  document.getElementById("room-code").value = state.room || "";
+  document.getElementById("user-name").value = state.name;
+  document.getElementById("user-name").addEventListener("input", (event) => {
+    state.name = event.target.value.trim().slice(0, 24) || "You";
+    saveState();
+    publishRoomState();
+  });
 
-  document.getElementById("user-name").addEventListener("input", (e) => {
-    state.name = e.target.value.trim() || "You";
+  document.getElementById("room-code").value = state.roomId;
+  document.getElementById("room-code").addEventListener("input", (event) => {
+    event.target.value = event.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, "").slice(0, 6);
+  });
+  document.getElementById("create-room").addEventListener("click", createRoom);
+  document.getElementById("join-room").addEventListener("click", joinRoom);
+  document.getElementById("copy-invite").addEventListener("click", copyInvite);
+  document.getElementById("leave-room").addEventListener("click", leaveRoom);
+
+  document.getElementById("timer-subject").value = state.timer.subject;
+  document.getElementById("timer-subject").addEventListener("change", (event) => {
+    state.timer.subject = event.target.value;
     saveState();
   });
-
-  document.getElementById("room-code").addEventListener("input", (e) => {
-    state.room = e.target.value.trim() || "JEE27";
-    saveState();
-  });
-
-  document.getElementById("copy-link").addEventListener("click", async () => {
-    const url = `${location.origin}${location.pathname}#sync=${encodeSyncPayload()}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      alert("Share link copied.");
-    } catch {
-      prompt("Copy your share link:", url);
-    }
-  });
-
-  document.getElementById("import-sync").addEventListener("click", () => {
-    const raw = document.getElementById("sync-input").value;
-    if (!raw.trim()) return;
-    try {
-      state.friend = parseSyncInput(raw);
-      state.demoFriend = false;
-      saveState();
-      renderFriendBox();
-    } catch {
-      alert("Could not parse that sync link or JSON.");
-    }
-  });
-
-  document.getElementById("toggle-demo").addEventListener("click", () => {
-    state.demoFriend = !state.demoFriend;
-    saveState();
-    renderFriendBox();
-  });
-
-  document.getElementById("timer-toggle").addEventListener("click", (e) => {
-    running = !running;
-    lastTick = Date.now();
-    e.target.textContent = running ? "Pause" : "Start";
-  });
-
-  document.getElementById("timer-log").addEventListener("click", () => {
-    const mins = Math.round(elapsedSec / 60);
-    if (mins > 0) addMinutes(mins);
-    elapsedSec = 0;
-    document.getElementById("timer-display").textContent = "00:00:00";
-    running = false;
-    document.getElementById("timer-toggle").textContent = "Start";
-  });
-
+  document.getElementById("timer-toggle").addEventListener("click", startTimer);
+  document.getElementById("timer-log").addEventListener("click", logTimer);
   document.getElementById("add-30").addEventListener("click", () => addMinutes(30));
   document.getElementById("add-60").addEventListener("click", () => addMinutes(60));
+  document.getElementById("timer-reset").addEventListener("click", discardTimer);
+  document.getElementById("clear-today").addEventListener("click", () => {
+    if (!window.confirm("Clear today's study minutes? Your checklist and timer will stay as they are.")) return;
+    state.logs[todayKey()] = blankDay();
+    saveState();
+    renderStats();
+    publishRoomState();
+  });
 
-  document.getElementById("timer-reset").addEventListener("click", () => {
-    running = false;
-    elapsedSec = 0;
-    document.getElementById("timer-display").textContent = "00:00:00";
-    document.getElementById("timer-toggle").textContent = "Start";
+  document.getElementById("daily-goal").addEventListener("change", (event) => {
+    const value = Number(event.target.value);
+    if (!Number.isFinite(value) || value < 60 || value > 900) {
+      event.target.value = String(state.dailyGoalMinutes);
+      return;
+    }
+    state.dailyGoalMinutes = Math.round(value / 30) * 30;
+    saveState();
+    renderStats();
+  });
+
+  document.getElementById("exam-date").value = state.examDate;
+  document.getElementById("exam-date").addEventListener("change", (event) => {
+    if (!isIsoDate(event.target.value)) return;
+    state.examDate = event.target.value;
+    saveState();
+    updateCountdown();
+  });
+
+  document.getElementById("mock-date").value = todayKey();
+  document.getElementById("mock-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const date = document.getElementById("mock-date").value;
+    const score = Number(document.getElementById("mock-score").value);
+    const total = Number(document.getElementById("mock-total").value);
+    const correctInput = document.getElementById("mock-correct").value;
+    const incorrectInput = document.getElementById("mock-incorrect").value;
+    const correct = correctInput === "" ? null : Number(correctInput);
+    const incorrect = incorrectInput === "" ? null : Number(incorrectInput);
+    const hasPartialAccuracy = (correct === null) !== (incorrect === null);
+    if (!isIsoDate(date) || !Number.isFinite(score) || !Number.isFinite(total) || total <= 0 || score > total || score < -total) {
+      document.getElementById("mock-score").setCustomValidity("Enter a score between -total and total marks.");
+      document.getElementById("mock-score").reportValidity();
+      return;
+    }
+    if (hasPartialAccuracy || [correct, incorrect].some((value) => value !== null && (!Number.isInteger(value) || value < 0))) {
+      document.getElementById("mock-correct").setCustomValidity("Enter both correct and wrong counts as non-negative whole numbers, or leave both blank.");
+      document.getElementById("mock-correct").reportValidity();
+      return;
+    }
+    document.getElementById("mock-score").setCustomValidity("");
+    document.getElementById("mock-correct").setCustomValidity("");
+    state.mocks.unshift({
+      date,
+      score,
+      total,
+      correct,
+      incorrect,
+      note: document.getElementById("mock-note").value.trim().slice(0, 140)
+    });
+    state.mocks = state.mocks.slice(0, MAX_MOCKS);
+    saveState();
+    renderMockList();
+    publishRoomState();
+    event.target.reset();
+    document.getElementById("mock-date").value = todayKey();
+    document.getElementById("mock-total").value = "300";
+    document.getElementById("mock-correct").value = "";
+    document.getElementById("mock-incorrect").value = "";
+  });
+
+  document.getElementById("export-data").addEventListener("click", exportBackup);
+  document.getElementById("import-data").addEventListener("click", () => {
+    document.getElementById("backup-file").click();
+  });
+  document.getElementById("backup-file").addEventListener("change", (event) => {
+    importBackup(event.target.files?.[0]);
   });
 
   document.getElementById("reset-all").addEventListener("click", () => {
-    if (!confirm("Reset all local checklist and timer data?")) return;
+    if (!window.confirm("Reset your checklist, study logs, timer and mock history? Your current room will also show the reset progress.")) return;
+    const roomChapters = [...state.customChapters];
     state = defaultState();
+    state.customChapters = roomChapters;
+    state.roomId = activeRoom || "";
     saveState();
     renderChecklist();
     renderStats();
-    renderFriendBox();
+    renderMockList();
+    renderTimer();
+    document.getElementById("user-name").value = state.name;
+    document.getElementById("timer-subject").value = state.timer.subject;
+    document.getElementById("exam-date").value = state.examDate;
+    publishRoomState();
   });
 
-  setInterval(() => {
-    updateCountdown();
-    if (running) {
-      const now = Date.now();
-      elapsedSec += Math.floor((now - lastTick) / 1000);
-      lastTick = now;
-      document.getElementById("timer-display").textContent = formatHMS(elapsedSec);
-    }
-  }, 1000);
+  const inviteCode = new URLSearchParams(location.hash.slice(1)).get("room");
+  if (inviteCode && /^[A-HJ-NP-Z2-9]{6}$/i.test(inviteCode)) {
+    document.getElementById("room-code").value = inviteCode.toUpperCase();
+    roomStatus("Invite code loaded. Enter your name if needed, then join the room.");
+  } else if (state.roomId) {
+    connectRoom(state.roomId);
+  } else {
+    roomStatus(isFirebaseConfigured()
+      ? "Ready to create a room or join with an invite code."
+      : "Add your Firebase project config to enable room sync.");
+  }
 }
 
-loadSyncFromHash();
+function initializeServiceWorker() {
+  if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+  navigator.serviceWorker.register("./sw.js")
+    .catch((error) => {
+      storageWarning = `Could not enable offline support: ${error.message}`;
+      renderStorageNotice();
+    });
+}
+
 bindEvents();
-updateCountdown();
 renderChecklist();
 renderStats();
-renderFriendBox();
+renderMockList();
+renderTimer();
+renderStorageNotice();
+updateCountdown();
+if (window.FIREBASE_CONFIG?.apiKey && !window.FIREBASE_CONFIG.apiKey.includes("YOUR_")) {
+  ensureFirebase().catch((error) => console.warn("Firebase preconnection failed; it will retry when you create or join a room.", error));
+}
+setInterval(() => {
+  updateCountdown();
+  if (state.timer.startedAt) renderTimer();
+}, 1000);
+initializeServiceWorker();

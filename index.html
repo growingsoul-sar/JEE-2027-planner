@@ -1,115 +1,230 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JEE Main 2027 Prep Tracker</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0c0f14" />
+  <meta name="description" content="A calm, shared JEE 2027 study planner for you and your study partner." />
+  <title>JEE 2027 Study Planner</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <main class="app">
     <header class="topbar">
       <div>
-        <h1>JEE Main 2027 Tracker</h1>
-        <p class="subtitle">Session 1 Target: Jan 20, 2027 (IST)</p>
+        <p class="eyebrow">YOUR JEE JOURNEY, TOGETHER</p>
+        <h1>JEE 2027 Study Planner</h1>
+        <p class="subtitle">Small, steady sessions beat last-minute marathons. Plan, practise, review, repeat.</p>
       </div>
-      <div class="countdown" id="countdown" aria-live="polite">
-        <span id="cd-days">--</span>d
-        <span id="cd-hours">--</span>h
-        <span id="cd-mins">--</span>m
-        <span id="cd-secs">--</span>s
+      <div class="countdown-wrap">
+        <label for="exam-date">Planning target (edit when dates are official)</label>
+        <input id="exam-date" type="date" />
+        <div class="countdown" aria-label="Time until your target date">
+          <span><strong id="cd-days">--</strong><small>days</small></span>
+          <span><strong id="cd-hours">--</strong><small>hours</small></span>
+          <span><strong id="cd-mins">--</strong><small>mins</small></span>
+          <span><strong id="cd-secs">--</strong><small>secs</small></span>
+        </div>
       </div>
     </header>
 
-    <section class="grid-2">
+    <section class="card guidance" aria-labelledby="guidance-title">
+      <div class="card-head">
+        <div>
+          <p class="eyebrow">YOUR NEXT STEP</p>
+          <h2 id="guidance-title">A plan you can actually follow</h2>
+        </div>
+        <span class="pill" id="streak-note">Progress over perfection</span>
+      </div>
+      <p id="daily-guidance"></p>
+      <div class="guidance-tip"><strong>Try this cycle:</strong> learn one concept, solve a focused set of questions, then write down what you got wrong. Take short breaks and protect your sleep.</div>
+    </section>
+
+    <section class="grid-2" aria-label="Progress and study timer">
       <article class="card">
         <div class="card-head">
-          <h2>Syllabus Progress</h2>
+          <div>
+            <p class="eyebrow">CHECKLIST</p>
+            <h2>Syllabus progress</h2>
+          </div>
           <span class="pill" id="overall-pct">0%</span>
         </div>
-        <div class="bar"><div id="overall-bar" class="bar-fill"></div></div>
+        <div class="bar" role="progressbar" aria-label="Overall syllabus progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="overall-progress">
+          <div id="overall-bar" class="bar-fill"></div>
+        </div>
         <div class="metrics" id="subject-metrics"></div>
       </article>
 
       <article class="card">
         <div class="card-head">
-          <h2>Daily Study Timer</h2>
+          <div>
+            <p class="eyebrow">FOCUS SESSION</p>
+            <h2>Study timer</h2>
+          </div>
           <select id="timer-subject" aria-label="Study subject">
             <option value="Physics">Physics</option>
             <option value="Chemistry">Chemistry</option>
             <option value="Maths">Maths</option>
           </select>
         </div>
-        <div class="timer-display" id="timer-display">00:00:00</div>
+        <div class="timer-display" id="timer-display" aria-live="off">00:00:00</div>
         <div class="row wrap">
           <button type="button" class="btn primary" id="timer-toggle">Start</button>
-          <button type="button" class="btn" id="timer-log">Log Session</button>
-          <button type="button" class="btn" id="add-30">+30m</button>
-          <button type="button" class="btn" id="add-60">+1h</button>
-          <button type="button" class="btn ghost" id="timer-reset">Reset</button>
+          <button type="button" class="btn" id="timer-log">Save session</button>
+          <button type="button" class="btn" id="add-30">Quick log +30m</button>
+          <button type="button" class="btn" id="add-60">Quick log +1h</button>
+          <button type="button" class="btn ghost" id="timer-reset">Discard timer</button>
         </div>
         <div class="goal-wrap">
           <div class="goal-meta">
-            <span>Today Logged</span>
-            <strong id="today-logged">0m / 600m</strong>
+            <label for="daily-goal">Today's study goal</label>
+            <span><strong id="today-logged">0m</strong> / <input id="daily-goal" type="number" min="60" max="900" step="30" aria-label="Daily study goal in minutes" /> min</span>
           </div>
-          <div class="bar"><div id="goal-bar" class="bar-fill accent"></div></div>
+          <div class="bar" role="progressbar" aria-label="Today's study goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="goal-progress">
+            <div id="goal-bar" class="bar-fill accent"></div>
+          </div>
+          <div class="subject-today" id="subject-today"></div>
+          <button type="button" class="btn ghost clear-today" id="clear-today">Clear today's study log</button>
         </div>
       </article>
     </section>
 
-    <section class="card">
+    <section class="card" aria-labelledby="room-heading">
       <div class="card-head wrap">
-        <h2>Friend Progress Sync</h2>
-        <div class="row wrap">
-          <input id="user-name" type="text" placeholder="Your name" maxlength="24" />
-          <input id="room-code" type="text" placeholder="Room code (e.g. JEE27)" maxlength="20" />
-          <button type="button" class="btn" id="copy-link">Copy Share Link</button>
-          <button type="button" class="btn ghost" id="toggle-demo">Demo Friend</button>
+        <div>
+          <p class="eyebrow">JUST YOUR STUDY PARTNER</p>
+          <h2 id="room-heading">Shared study room</h2>
         </div>
+        <span class="connection-status" id="connection-status" role="status">Room sync not configured</span>
       </div>
-
-      <div class="compare-grid">
-        <div class="compare-box">
-          <div class="compare-title">You</div>
-          <div class="compare-stat" id="you-stat">0% • 0m today</div>
-        </div>
-        <div class="compare-box">
-          <div class="compare-title" id="friend-title">Friend</div>
-          <div class="compare-stat" id="friend-stat">Paste a #sync link or code</div>
-        </div>
+      <p class="section-intro">One of you creates a room and shares the six-character code or link; your friend only needs to join. Both friends' checklist progress, custom chapters, study time and latest mock result update live.</p>
+      <div class="row wrap room-controls">
+        <label class="sr-only" for="user-name">Your name</label>
+        <input id="user-name" type="text" placeholder="Your name" maxlength="24" autocomplete="name" />
+        <button type="button" class="btn primary" id="create-room">Create room</button>
+        <label class="sr-only" for="room-code">Room invite code</label>
+        <input id="room-code" type="text" placeholder="6-character invite code" maxlength="6" autocomplete="off" />
+        <button type="button" class="btn" id="join-room">Join room</button>
+        <button type="button" class="btn" id="copy-invite" disabled>Copy invite link</button>
+        <button type="button" class="btn ghost" id="leave-room" hidden>Leave room</button>
       </div>
-
-      <div class="row wrap mt-12">
-        <input id="sync-input" type="text" class="grow" placeholder="Paste friend's share URL, #sync=... hash, or JSON snapshot" />
-        <button type="button" class="btn primary" id="import-sync">Load Friend</button>
+      <div id="room-invite" class="room-invite" hidden>
+        <label for="invite-url">Invite link (share privately)</label>
+        <input id="invite-url" type="text" readonly />
+      </div>
+      <div class="compare-grid" id="members-list" aria-live="polite">
+        <div class="empty-state">Create a room to invite your study partner.</div>
       </div>
     </section>
 
-    <section class="card">
+    <section class="grid-2" aria-label="Study history and mock tests">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">BUILD A ROUTINE</p>
+            <h2>Last 7 days</h2>
+          </div>
+          <span class="muted" id="weekly-total"></span>
+        </div>
+        <div class="week-chart" id="week-chart" role="img" aria-label="Study minutes over the last seven days"></div>
+        <div class="subject-legend"><span>Physics</span><span>Chemistry</span><span>Maths</span></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">LEARN FROM EVERY MOCK</p>
+            <h2>Mock test log</h2>
+          </div>
+        </div>
+        <form id="mock-form" class="mock-form">
+          <label>Date <input id="mock-date" type="date" required /></label>
+          <label>Score <input id="mock-score" type="number" min="-300" max="300" step="1" placeholder="e.g. 142" required /></label>
+          <label>Out of <input id="mock-total" type="number" min="1" max="1000" step="1" value="300" required /></label>
+          <label>Correct <input id="mock-correct" type="number" min="0" step="1" placeholder="optional" /></label>
+          <label>Wrong <input id="mock-incorrect" type="number" min="0" step="1" placeholder="optional" /></label>
+          <label class="mock-reflection">One lesson from this mock <input id="mock-note" type="text" maxlength="140" placeholder="e.g. slow down on sign errors" /></label>
+          <button type="submit" class="btn primary">Add mock</button>
+        </form>
+        <p class="hint">After each test, note one thing to keep doing and one mistake to fix.</p>
+        <ul class="mock-list" id="mock-list"></ul>
+      </article>
+    </section>
+
+    <section class="card" aria-labelledby="checklist-title">
       <div class="card-head wrap">
-        <h2>Tier 1, 2 &amp; 3 Checklist</h2>
+        <div>
+          <p class="eyebrow">MAKE THE SYLLABUS VISIBLE</p>
+          <h2 id="checklist-title">Chapter checklist</h2>
+        </div>
         <div class="row wrap">
+          <label class="sr-only" for="search-input">Search chapters</label>
           <input id="search-input" type="search" placeholder="Search chapter..." />
-          <select id="filter-subject" aria-label="Filter subject">
-            <option value="ALL">All Subjects</option>
+          <label class="sr-only" for="filter-subject">Filter by subject</label>
+          <select id="filter-subject">
+            <option value="ALL">All subjects</option>
             <option value="Physics">Physics</option>
             <option value="Chemistry">Chemistry</option>
             <option value="Maths">Maths</option>
           </select>
-          <select id="filter-tier" aria-label="Filter tier">
-            <option value="ALL">All Tiers</option>
+          <label class="sr-only" for="filter-tier">Filter by tier</label>
+          <select id="filter-tier">
+            <option value="ALL">All tiers</option>
             <option value="1">Tier 1</option>
             <option value="2">Tier 2</option>
             <option value="3">Tier 3</option>
           </select>
-          <button type="button" class="btn ghost" id="reset-all">Reset Data</button>
+          <button type="button" class="btn" id="export-data">Export backup</button>
+          <button type="button" class="btn" id="import-data">Import backup</button>
+          <input id="backup-file" type="file" accept="application/json,.json" hidden />
+          <button type="button" class="btn ghost" id="reset-all">Reset my data</button>
         </div>
       </div>
+      <p class="hint">Use Rev for a completed revision and PYQ when you have practised previous-year questions; record attempts beside each chapter. Completing Rev schedules a reminder in 7 days. Added chapters are shared with your room; hiding built-in chapters affects only your checklist. Tiers are a planning aid, not an official ranking.</p>
+      <details class="chapter-manager">
+        <summary>Add a chapter</summary>
+        <form id="chapter-form" class="chapter-form">
+          <label>Subject
+            <select id="chapter-subject" required>
+              <option value="Physics">Physics</option>
+              <option value="Chemistry">Chemistry</option>
+              <option value="Maths">Maths</option>
+            </select>
+          </label>
+          <label>Tier
+            <select id="chapter-tier" required>
+              <option value="1">Tier 1</option>
+              <option value="2">Tier 2</option>
+              <option value="3">Tier 3</option>
+            </select>
+          </label>
+          <label class="chapter-form-name">Chapter name
+            <input id="chapter-name" type="text" maxlength="80" required placeholder="e.g. Mathematical Reasoning" />
+          </label>
+          <label class="chapter-form-note">Short note (optional)
+            <input id="chapter-note" type="text" maxlength="120" placeholder="Topics or reminders" />
+          </label>
+          <button type="submit" class="btn primary">Add chapter</button>
+        </form>
+        <p id="chapter-status" class="hint" role="status" aria-live="polite"></p>
+      </details>
+      <details id="hidden-chapters-panel" class="chapter-manager" hidden>
+        <summary id="hidden-chapters-summary">Hidden built-in chapters</summary>
+        <div id="hidden-chapter-list" class="hidden-chapter-list"></div>
+      </details>
       <div id="checklist-container" class="checklist"></div>
     </section>
+
+    <p class="storage-notice" id="storage-notice" role="status" hidden></p>
+    <footer>Made for a small study partnership. Keep goals realistic, take breaks, and update the target date when official dates are announced.</footer>
   </main>
 
-  <script src="app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
+  <script src="firebase-config.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

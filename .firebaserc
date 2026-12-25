@@ -1,0 +1,5 @@
+{
+  "projects": {
+    "default": "YOUR_JEE_PLANNER_FIREBASE_PROJECT_ID"
+  }
+}

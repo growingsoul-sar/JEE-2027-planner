@@ -1,0 +1,132 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    match /studyRooms/{roomCode} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['code', 'memberUids', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['code', 'memberUids', 'createdAt'])
+        && request.resource.data.code == roomCode
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
+        && (
+          (
+            resource.data.memberUids.size() == 1
+            && request.resource.data.memberUids.size() == 2
+            && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+            && request.auth.uid in request.resource.data.memberUids
+            && !(request.auth.uid in resource.data.memberUids)
+          )
+          ||
+          (
+            request.auth.uid in resource.data.memberUids
+            && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+            && resource.data.memberUids.hasAll(request.resource.data.memberUids)
+            && !(request.auth.uid in request.resource.data.memberUids)
+          )
+        );
+      allow delete: if signedIn()
+        && resource.data.memberUids.size() == 1
+        && request.auth.uid in resource.data.memberUids;
+
+      match /members/{uid} {
+        function roomMember() {
+          return signedIn()
+            && request.auth.uid in get(/databases/$(database)/documents/studyRooms/$(roomCode)).data.memberUids;
+        }
+
+        allow get, list: if roomMember();
+        allow create, update: if roomMember()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasAll([
+            'name', 'pct', 'tierOne', 'pyqsAttempted', 'subjectProgress',
+            'date', 'minsToday', 'subjectMinutes', 'latestMock', 'chapterProgress', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'name', 'pct', 'tierOne', 'pyqsAttempted', 'subjectProgress',
+            'date', 'minsToday', 'subjectMinutes', 'latestMock', 'chapterProgress', 'updatedAt'
+          ])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 24
+          && request.resource.data.pct is number
+          && request.resource.data.pct >= 0
+          && request.resource.data.pct <= 100
+          && request.resource.data.tierOne is string
+          && request.resource.data.pyqsAttempted is number
+          && request.resource.data.pyqsAttempted >= 0
+          && request.resource.data.pyqsAttempted <= 500000
+          && request.resource.data.subjectProgress is map
+          && request.resource.data.subjectProgress.keys().hasAll(['Physics', 'Chemistry', 'Maths'])
+          && request.resource.data.subjectProgress.keys().hasOnly(['Physics', 'Chemistry', 'Maths'])
+          && request.resource.data.subjectProgress.Physics is number
+          && request.resource.data.subjectProgress.Chemistry is number
+          && request.resource.data.subjectProgress.Maths is number
+          && request.resource.data.date is string
+          && request.resource.data.minsToday is number
+          && request.resource.data.minsToday >= 0
+          && request.resource.data.minsToday <= 1440
+          && request.resource.data.subjectMinutes is map
+          && request.resource.data.subjectMinutes.keys().hasAll(['Physics', 'Chemistry', 'Maths'])
+          && request.resource.data.subjectMinutes.keys().hasOnly(['Physics', 'Chemistry', 'Maths'])
+          && request.resource.data.subjectMinutes.Physics is number
+          && request.resource.data.subjectMinutes.Chemistry is number
+          && request.resource.data.subjectMinutes.Maths is number
+          && (
+            request.resource.data.latestMock == null
+            || (
+              request.resource.data.latestMock is map
+              && request.resource.data.latestMock.keys().hasAll(['date', 'score', 'total', 'accuracy'])
+              && request.resource.data.latestMock.keys().hasOnly(['date', 'score', 'total', 'accuracy'])
+              && request.resource.data.latestMock.date is string
+              && request.resource.data.latestMock.score is number
+              && request.resource.data.latestMock.total is number
+              && request.resource.data.latestMock.total > 0
+              && request.resource.data.latestMock.score <= request.resource.data.latestMock.total
+              && request.resource.data.latestMock.score >= -request.resource.data.latestMock.total
+              && (
+                request.resource.data.latestMock.accuracy == null
+                || (
+                  request.resource.data.latestMock.accuracy is number
+                  && request.resource.data.latestMock.accuracy >= 0
+                  && request.resource.data.latestMock.accuracy <= 100
+                )
+              )
+            )
+          )
+          && request.resource.data.chapterProgress is list
+          && request.resource.data.chapterProgress.size() <= 200
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if roomMember() && request.auth.uid == uid;
+      }
+
+      match /chapters/{chapterId} {
+        function roomMember() {
+          return signedIn()
+            && request.auth.uid in get(/databases/$(database)/documents/studyRooms/$(roomCode)).data.memberUids;
+        }
+
+        allow get, list: if roomMember();
+        allow create, update: if roomMember()
+          && request.resource.data.keys().hasAll(['id', 'subject', 'tier', 'name', 'note'])
+          && request.resource.data.keys().hasOnly(['id', 'subject', 'tier', 'name', 'note'])
+          && request.resource.data.id == chapterId
+          && request.resource.data.subject in ['Physics', 'Chemistry', 'Maths']
+          && request.resource.data.tier in [1, 2, 3]
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 80
+          && request.resource.data.note is string
+          && request.resource.data.note.size() <= 120;
+        allow delete: if roomMember();
+      }
+    }
+  }
+}
