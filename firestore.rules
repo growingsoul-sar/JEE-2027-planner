@@ -148,12 +148,17 @@ service cloud.firestore {
 
         allow get, list: if roomMember();
         allow create: if roomMember()
-          && request.resource.data.keys().hasAll(['type', 'uid', 'name', 'text', 'options', 'votes', 'createdAt'])
-          && request.resource.data.keys().hasOnly(['type', 'uid', 'name', 'text', 'options', 'votes', 'createdAt'])
+          && request.resource.data.keys().hasAll([
+            'type', 'uid', 'name', 'text', 'options', 'mode', 'priority', 'votes', 'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'type', 'uid', 'name', 'text', 'options', 'mode', 'priority', 'votes', 'createdAt'
+          ])
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.name is string
           && request.resource.data.name.size() <= 24
           && request.resource.data.createdAt == request.time
+          && request.resource.data.priority in ['low', 'normal', 'high']
           && (
             (
               request.resource.data.type in ['note', 'chat']
@@ -161,6 +166,8 @@ service cloud.firestore {
               && request.resource.data.text.size() > 0
               && request.resource.data.text.size() <= 2000
               && request.resource.data.options == []
+              && request.resource.data.mode == 'single'
+              && request.resource.data.priority == 'normal'
               && request.resource.data.votes == {}
             )
             ||
@@ -171,7 +178,8 @@ service cloud.firestore {
               && request.resource.data.text.size() <= 200
               && request.resource.data.options is list
               && request.resource.data.options.size() >= 2
-              && request.resource.data.options.size() <= 4
+              && request.resource.data.options.size() <= 8
+              && request.resource.data.mode in ['single', 'multiple']
               && request.resource.data.votes == {}
             )
           );
@@ -183,8 +191,15 @@ service cloud.firestore {
             get(/databases/$(database)/documents/studyRooms/$(roomCode)).data.memberUids
           )
           && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([request.auth.uid])
-          && request.resource.data.votes.get(request.auth.uid, null) in resource.data.options;
-        allow delete: if false;
+          && request.resource.data.votes.get(request.auth.uid, null) is list
+          && request.resource.data.votes.get(request.auth.uid, []).size() >= 1
+          && request.resource.data.votes.get(request.auth.uid, []).size() <= resource.data.options.size()
+          && request.resource.data.votes.get(request.auth.uid, []).hasOnly(resource.data.options)
+          && (
+            resource.data.mode == 'multiple'
+            || request.resource.data.votes.get(request.auth.uid, []).size() == 1
+          );
+        allow delete: if roomMember() && resource.data.type == 'poll';
       }
     }
   }

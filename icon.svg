@@ -1,7 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#101820"/>
-  <path d="M32 10v9m0 26v9M10 32h9m26 0h9M16.4 16.4l6.4 6.4m18.4 18.4 6.4 6.4m0-31.2-6.4 6.4M22.8 41.2l-6.4 6.4" fill="none" stroke="#56c2e8" stroke-linecap="round" stroke-width="2.4"/>
-  <circle cx="32" cy="32" r="15" fill="none" stroke="#42cf88" stroke-width="3"/>
-  <circle cx="32" cy="32" r="5" fill="#ef6262"/>
-  <path d="M27 32h10M32 27v10" stroke="#fff" stroke-linecap="round" stroke-width="2"/>
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4be7ff"/>
+      <stop offset="1" stop-color="#bd8cff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#090b16"/>
+  <circle cx="32" cy="27" r="4.5" fill="#ffd166"/>
+  <ellipse cx="32" cy="27" rx="22" ry="8.5" fill="none" stroke="#4be7ff" stroke-width="2.5" transform="rotate(-28 32 27)"/>
+  <ellipse cx="32" cy="27" rx="22" ry="8.5" fill="none" stroke="#ff58d2" stroke-width="2.5" transform="rotate(28 32 27)"/>
+  <circle cx="14" cy="35" r="2.7" fill="#9cff72"/>
+  <circle cx="49" cy="16" r="2.7" fill="#ff58d2"/>
+  <path d="M9 43c8-4 16-3 23 2 7-5 15-6 23-2v12c-8-4-16-3-23 2-7-5-15-6-23-2z" fill="#171d35" stroke="url(#page)" stroke-width="2"/>
+  <path d="M32 45v12" stroke="#ffd166" stroke-linecap="round" stroke-width="2"/>
+  <path d="M15 48c4-1 8-.7 12 1m22-1c-4-1-8-.7-12 1" fill="none" stroke="#fff" stroke-linecap="round" stroke-opacity=".8" stroke-width="1.5"/>
 </svg>

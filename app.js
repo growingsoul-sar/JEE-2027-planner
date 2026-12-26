@@ -431,7 +431,7 @@ function renderStats() {
       if (item.pyq) done++;
     }
     const metric = document.createElement("div");
-    metric.className = "metric";
+    metric.className = `metric subject-${subject.toLowerCase()}`;
     const label = document.createElement("span");
     label.textContent = subject;
     const value = document.createElement("strong");
@@ -618,14 +618,14 @@ function renderChecklist() {
       if (!chapters.length) continue;
       const group = document.createElement("section");
       const heading = document.createElement("h3");
-      heading.className = "group-title";
+      heading.className = `group-title tier-${tier}`;
       heading.textContent = `${subject} — Tier ${tier}`;
       group.append(heading);
       for (const chapter of chapters) {
         const progress = state.progress[chapter.id] || {};
         const row = document.createElement("div");
         const completed = progress.rev && progress.pyq;
-        row.className = `chapter-row subject-${chapter.subject.toLowerCase()}${completed ? " completed" : ""}`;
+        row.className = `chapter-row subject-${chapter.subject.toLowerCase()} tier-${chapter.tier}${completed ? " completed" : ""}`;
         const details = document.createElement("div");
         details.className = "chapter-row-main";
         const name = document.createElement("div");
@@ -1059,6 +1059,12 @@ function renderCollaborationFeed() {
     const type = document.createElement("span");
     type.textContent = post.type === "poll" ? "Poll" : post.type === "chat" ? "Chat" : "Note";
     meta.append(author, type);
+    if (post.type === "poll") {
+      const priority = document.createElement("span");
+      priority.className = `poll-priority ${["low", "normal", "high"].includes(post.priority) ? post.priority : "normal"}`;
+      priority.textContent = `${post.priority === "high" ? "High" : post.priority === "low" ? "Low" : "Normal"} priority`;
+      meta.append(priority);
+    }
     const body = document.createElement("p");
     body.textContent = post.text || "";
     item.append(meta, body);
@@ -1066,28 +1072,49 @@ function renderCollaborationFeed() {
       const choices = document.createElement("div");
       choices.className = "poll-options";
       const votes = post.votes && typeof post.votes === "object" ? post.votes : {};
+      const ownVotes = Array.isArray(votes[firebaseUser?.uid])
+        ? votes[firebaseUser.uid]
+        : typeof votes[firebaseUser?.uid] === "string" ? [votes[firebaseUser.uid]] : [];
       for (let index = 0; index < post.options.length; index++) {
         const option = post.options[index];
-        const choice = document.createElement("button");
-        choice.type = "button";
-        choice.className = "btn poll-option";
-        choice.dataset.pollId = post.id;
-        choice.dataset.optionIndex = String(index);
-        choice.textContent = option;
-        const count = Object.values(votes).filter((vote) => vote === option).length;
+        const choice = document.createElement("label");
+        choice.className = "poll-option";
+        const input = document.createElement("input");
+        input.type = post.mode === "multiple" ? "checkbox" : "radio";
+        input.name = `poll-${post.id}`;
+        input.value = option;
+        input.checked = ownVotes.includes(option);
+        choice.append(input, document.createTextNode(option));
+        const count = Object.values(votes).filter((vote) => (
+          Array.isArray(vote) ? vote.includes(option) : vote === option
+        )).length;
         const result = document.createElement("span");
-        result.textContent = `${count} vote${count === 1 ? "" : "s"}${votes[firebaseUser?.uid] === option ? " · your vote" : ""}`;
+        result.textContent = `${count} vote${count === 1 ? "" : "s"}${ownVotes.includes(option) ? " · your vote" : ""}`;
         choice.append(result);
         choices.append(choice);
       }
       item.append(choices);
+      const actions = document.createElement("div");
+      actions.className = "row wrap";
+      const vote = document.createElement("button");
+      vote.type = "button";
+      vote.className = "btn poll-submit-vote";
+      vote.dataset.submitPoll = post.id;
+      vote.textContent = "Submit vote";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn ghost poll-delete";
+      remove.dataset.deletePoll = post.id;
+      remove.textContent = "Delete poll";
+      actions.append(vote, remove);
+      item.append(actions);
     }
     feed.append(item);
   }
   feed.scrollTop = feed.scrollHeight;
 }
 
-async function sendRoomPost(type, text, options = []) {
+async function sendRoomPost(type, text, options = [], mode = "single", priority = "normal") {
   if (!activeRoom || !firebaseUser) {
     document.getElementById("collaboration-status").textContent = "Join a study room before sharing.";
     return false;
@@ -1100,8 +1127,10 @@ async function sendRoomPost(type, text, options = []) {
       type,
       uid: firebaseUser.uid,
       name: state.name || firebaseUser.displayName || "Study partner",
-      text: cleanText.slice(0, type === "poll" ? 200 : 2000),
-      options: type === "poll" ? options.slice(0, 4) : [],
+      text: cleanText.slice(0, type === "poll" ? 300 : 2000),
+      options: type === "poll" ? options.slice(0, 8) : [],
+      mode: type === "poll" ? mode : "single",
+      priority: type === "poll" ? priority : "normal",
       votes: {},
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
@@ -1113,15 +1142,90 @@ async function sendRoomPost(type, text, options = []) {
   }
 }
 
-async function voteInPoll(postId, optionIndex) {
+async function voteInPoll(postId, selectedOptions) {
   const post = collaborationPosts.find((item) => item.id === postId && item.type === "poll");
-  if (!post || !firebaseUser || !post.options?.[optionIndex]) return;
+  if (!post || !firebaseUser || !Array.isArray(selectedOptions)) return;
+  const answers = [...new Set(selectedOptions.filter((option) => post.options?.includes(option)))];
+  if (!answers.length || (post.mode !== "multiple" && answers.length !== 1)) {
+    document.getElementById("collaboration-status").textContent = post.mode === "multiple"
+      ? "Choose at least one answer before submitting your vote."
+      : "Choose one answer before submitting your vote.";
+    return;
+  }
   try {
-    const votes = { ...(post.votes || {}), [firebaseUser.uid]: post.options[optionIndex] };
+    const votes = { ...(post.votes || {}), [firebaseUser.uid]: answers };
     await roomDocument().collection("posts").doc(postId).set({ votes }, { merge: true });
     document.getElementById("collaboration-status").textContent = "Vote saved.";
   } catch (error) {
     document.getElementById("collaboration-status").textContent = `Could not save vote: ${error.message}`;
+  }
+}
+
+function initializePollOptionInputs() {
+  const container = document.getElementById("poll-options-inputs");
+  container.replaceChildren();
+  addPollOptionField();
+  addPollOptionField();
+}
+
+function addPollOptionField() {
+  const container = document.getElementById("poll-options-inputs");
+  if (container.children.length >= 8) {
+    document.getElementById("collaboration-status").textContent = "Polls can have at most eight options.";
+    return;
+  }
+  const usedIndexes = new Set(Array.from(container.children, (field) => Number(field.dataset.optionIndex)));
+  const optionIndex = Array.from({ length: 8 }, (_, index) => index).find((index) => !usedIndexes.has(index));
+  if (optionIndex === undefined) return;
+  const label = document.createElement("label");
+  label.dataset.optionIndex = String(optionIndex);
+  label.append(document.createTextNode(`Option ${optionIndex + 1}`));
+  const input = document.createElement("input");
+  input.type = "text";
+  input.maxLength = 120;
+  input.required = true;
+  input.placeholder = `Option ${optionIndex + 1}`;
+  input.setAttribute("aria-label", `Poll option ${optionIndex + 1}`);
+  label.append(input);
+  if (optionIndex >= 2) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn ghost poll-remove-option";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove option ${optionIndex + 1}`);
+    remove.addEventListener("click", () => label.remove());
+    label.append(remove);
+  }
+  container.append(label);
+}
+
+async function deletePoll(postId) {
+  const post = collaborationPosts.find((item) => item.id === postId && item.type === "poll");
+  if (!post || !activeRoom || !window.confirm("Delete this shared poll and its votes?")) return;
+  try {
+    await roomDocument().collection("posts").doc(postId).delete();
+    document.getElementById("collaboration-status").textContent = "Poll deleted.";
+  } catch (error) {
+    document.getElementById("collaboration-status").textContent = `Could not delete poll: ${error.message}`;
+  }
+}
+
+async function clearPastWeekPolls() {
+  if (!activeRoom || !window.confirm("Delete all shared polls created in the past 7 days? Notes and chat will stay.")) return;
+  try {
+    const posts = await roomDocument().collection("posts").get();
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const polls = posts.docs.filter((doc) => {
+      const post = doc.data();
+      const created = typeof post.createdAt?.toMillis === "function" ? post.createdAt.toMillis() : 0;
+      return post.type === "poll" && created >= cutoff;
+    });
+    await Promise.all(polls.map((doc) => roomDocument().collection("posts").doc(doc.id).delete()));
+    document.getElementById("collaboration-status").textContent = polls.length
+      ? `Deleted ${polls.length} poll${polls.length === 1 ? "" : "s"} from the past 7 days.`
+      : "There are no polls from the past 7 days to clear.";
+  } catch (error) {
+    document.getElementById("collaboration-status").textContent = `Could not clear polls: ${error.message}`;
   }
 }
 
@@ -1498,6 +1602,7 @@ function setCollaborationTab(mode) {
 }
 
 function bindEvents() {
+  initializePollOptionInputs();
   document.getElementById("google-sign-in").addEventListener("click", async () => {
     renderAccountStatus("Opening Google sign-in…");
     try {
@@ -1556,19 +1661,35 @@ function bindEvents() {
   document.getElementById("poll-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const question = document.getElementById("poll-question").value.trim();
-    const options = [
-      document.getElementById("poll-option-one").value.trim(),
-      document.getElementById("poll-option-two").value.trim()
-    ];
-    if (!question || options.some((option) => !option) || options[0].toLowerCase() === options[1].toLowerCase()) {
-      document.getElementById("collaboration-status").textContent = "Enter a question and two different poll options.";
+    const options = Array.from(document.getElementById("poll-options-inputs").children)
+      .map((label) => Array.from(label.children).find((child) => child.tagName === "INPUT")?.value.trim() || "");
+    const uniqueOptions = new Set(options.map((option) => option.toLowerCase()));
+    const mode = document.getElementById("poll-mode").value;
+    const priority = document.getElementById("poll-priority").value;
+    if (!question || options.length < 2 || options.some((option) => !option) || uniqueOptions.size !== options.length) {
+      document.getElementById("collaboration-status").textContent = "Enter a question and at least two different poll options.";
       return;
     }
-    if (await sendRoomPost("poll", question, options)) event.target.reset();
+    if (!["single", "multiple"].includes(mode) || !["low", "normal", "high"].includes(priority)) return;
+    if (await sendRoomPost("poll", question, options, mode, priority)) {
+      event.target.reset();
+      initializePollOptionInputs();
+    }
   });
+  document.getElementById("add-poll-option").addEventListener("click", addPollOptionField);
+  document.getElementById("clear-polls").addEventListener("click", clearPastWeekPolls);
   document.getElementById("collaboration-feed").addEventListener("click", (event) => {
-    const option = event.target.closest("button[data-poll-id]");
-    if (option) voteInPoll(option.dataset.pollId, Number(option.dataset.optionIndex));
+    const remove = event.target.closest("button[data-delete-poll]");
+    if (remove) {
+      deletePoll(remove.dataset.deletePoll);
+      return;
+    }
+    const submitVote = event.target.closest("button[data-submit-poll]");
+    if (submitVote) {
+      const card = submitVote.closest(".feed-item");
+      const selected = Array.from(card.querySelectorAll("input:checked")).map((input) => input.value);
+      voteInPoll(submitVote.dataset.submitPoll, selected);
+    }
   });
 
   document.getElementById("checklist-container").addEventListener("change", (event) => {

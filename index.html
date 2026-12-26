@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#0c0f14" />
+  <meta name="theme-color" content="#090b16" />
   <meta name="description" content="A calm, shared JEE 2027 study planner for you and your study partner." />
   <title>JEE 2027 Study Planner</title>
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="icon.svg?v=3" type="image/svg+xml" sizes="any" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -232,8 +232,8 @@
     </section>
 
     <details class="card developer-panel">
-      <summary>Developer insights</summary>
-      <p class="hint">Local diagnostics for your own account and browser. This does not grant access to other users' data.</p>
+      <summary>Your insights</summary>
+      <p class="hint">Your personal study stats and account status. Only your own progress is shown here.</p>
       <div id="developer-stats" class="developer-stats"></div>
     </details>
 
@@ -267,12 +267,31 @@
           </form>
           <form id="poll-form" class="collaboration-form poll-form">
             <label for="poll-question">Create a poll</label>
-            <input id="poll-question" type="text" maxlength="200" placeholder="What should we practise next?" required />
-            <div class="row wrap">
-              <input id="poll-option-one" type="text" maxlength="80" placeholder="Option 1" required />
-              <input id="poll-option-two" type="text" maxlength="80" placeholder="Option 2" required />
+            <textarea id="poll-question" maxlength="300" rows="2" placeholder="What should we practise next?" required></textarea>
+            <div class="poll-settings">
+              <label>Answer type
+                <select id="poll-mode">
+                  <option value="single">Choose one answer</option>
+                  <option value="multiple">Choose multiple answers</option>
+                </select>
+              </label>
+              <label>Priority
+                <select id="poll-priority">
+                  <option value="normal">Normal priority</option>
+                  <option value="high">High priority</option>
+                  <option value="low">Low priority</option>
+                </select>
+              </label>
             </div>
-            <button type="submit" class="btn">Create poll</button>
+            <div id="poll-options-inputs" class="poll-input-options">
+              <label>Option 1 <input type="text" maxlength="120" required /></label>
+              <label>Option 2 <input type="text" maxlength="120" required /></label>
+            </div>
+            <div class="row wrap">
+              <button type="button" class="btn ghost" id="add-poll-option">Add an option</button>
+              <button type="submit" class="btn primary">Create poll</button>
+              <button type="button" class="btn ghost" id="clear-polls">Clear polls from past 7 days</button>
+            </div>
           </form>
         </section>
         <section id="chat-panel" class="collaboration-panel" hidden>

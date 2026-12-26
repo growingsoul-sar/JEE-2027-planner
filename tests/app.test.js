@@ -409,13 +409,33 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
 
   await owner.evaluate(`sendRoomPost("note", "Review vectors together")`);
   await owner.evaluate(`sendRoomPost("chat", "Ready for the study session?")`);
-  await owner.evaluate(`sendRoomPost("poll", "Which topic next?", ["Vectors", "Mechanics"])`);
+  const optionFields = owner.getElement("poll-options-inputs");
+  optionFields.children[0].children.find((child) => child.tagName === "INPUT").value = "Vectors";
+  optionFields.children[1].children.find((child) => child.tagName === "INPUT").value = "Mechanics";
+  owner.getElement("add-poll-option").fire("click");
+  optionFields.children[2].children.find((child) => child.tagName === "INPUT").value = "Calculus";
+  owner.getElement("poll-question").value = "Which topic next?";
+  owner.getElement("poll-mode").value = "multiple";
+  owner.getElement("poll-priority").value = "high";
+  owner.getElement("poll-form").fire("submit");
+  await new Promise((resolve) => setTimeout(resolve, 20));
   const poll = owner.evaluate("collaborationPosts.find((post) => post.type === 'poll')");
   assert.equal(poll.text, "Which topic next?");
-  await owner.evaluate(`voteInPoll("${poll.id}", 1)`);
+  assert.equal(poll.mode, "multiple");
+  assert.equal(poll.priority, "high");
+  assert.equal(poll.options.length, 3);
+  await owner.evaluate(`voteInPoll("${poll.id}", ["Vectors", "Mechanics"])`);
   assert.equal(
-    backend.documents.get(`studyRooms/${roomCode}/posts/${poll.id}`).votes["owner-uid"],
-    "Mechanics"
+    Array.from(backend.documents.get(`studyRooms/${roomCode}/posts/${poll.id}`).votes["owner-uid"]).join(","),
+    "Vectors,Mechanics"
+  );
+  await owner.evaluate(`deletePoll("${poll.id}")`);
+  assert.equal(backend.documents.has(`studyRooms/${roomCode}/posts/${poll.id}`), false);
+  await owner.evaluate(`sendRoomPost("poll", "Clear this poll?", ["Yes", "No"])`);
+  await owner.evaluate("clearPastWeekPolls()");
+  assert.equal(
+    owner.evaluate("collaborationPosts.some((post) => post.type === 'poll')"),
+    false
   );
   owner.getElement("open-room-stats").fire("click");
   assert.equal(owner.getElement("room-stats-modal").hidden, false);

@@ -4,11 +4,11 @@
   "description": "A Google account-synced JEE study planner for a small study partnership.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0c0f14",
-  "theme_color": "#0c0f14",
+  "background_color": "#090b16",
+  "theme_color": "#090b16",
   "icons": [
     {
-      "src": "icon.svg",
+      "src": "icon.svg?v=3",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

@@ -8,18 +8,18 @@
 4. In **Project settings → General**, add a Web app and copy its Firebase configuration into `firebase-config.js`, replacing the placeholder values.
 5. In **Authentication → Settings → Authorized domains**, add `growingsoul-sar.github.io`.
 6. In **Firestore Database → Rules**, replace the rules with the contents of this repository's `firestore.rules`, then click **Publish**.
-7. Commit and push the updated `firebase-config.js` to `main`. Reload the published site.
+7. Commit and push the updated app files to `main`, then reload the published site.
 
 After setup, each person signs in with Google. Planner progress is saved to that account and restored after signing in on another device; existing browser-saved progress is copied to the account the first time it is used if that account has no saved planner data. No planner password is needed, though Google may show its standard account chooser or consent screen.
 
 The app and Firestore rules accept Google sign-in only. If Anonymous sign-in was enabled for the previous version, disable it after deploying and testing this version. Anonymous-owned rooms from the previous version may need to be recreated because Google accounts have different user IDs.
 
-One person can then create a room and share the six-character code or link. The friend opens the link and presses **Join room**. Room progress is available in the separate **Room progress** popup. **Notes & chat** provides shared notes, simple polls, and room chat.
+One person can then create a room and share the six-character code or link. The friend opens the link and presses **Join room**. Room progress is available in the separate **Room progress** popup. **Shared notes & polls** and **Room chat** open the room communication tools. Polls support up to eight choices, single- or multiple-answer voting, priority labels, individual deletion, and clearing polls from the last seven days.
 
 ## Using and testing
 
 - Your account's study data syncs through Firestore. A local browser copy supports loading while offline; changes sync when the account is online.
 - Room members can see each other's chapter progress, study time, PYQ counts, and latest mock score. Custom chapters, notes, polls, and chat are shared in the room.
-- Use **Check for app update** at the bottom of the page to check for a newly deployed version and reload into it.
+- Use **Sync app update** at the bottom of the page to check for a newly deployed version and reload into it, including the updated favicon.
 - Run the focused code tests with `node --test tests/app.test.js`.
 - A local preview with `python3 -m http.server 8000` is optional for development only; it is not needed to publish or use the site.
