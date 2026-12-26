@@ -1,7 +1,7 @@
 {
   "name": "JEE 2027 Study Planner",
   "short_name": "JEE Planner",
-  "description": "A local-first JEE study planner for a small study partnership.",
+  "description": "A Google account-synced JEE study planner for a small study partnership.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0c0f14",

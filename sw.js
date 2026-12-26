@@ -1,4 +1,4 @@
-const CACHE_NAME = "jee-planner-v1";
+const CACHE_NAME = "jee-planner-v2";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -12,6 +12,10 @@ const APP_FILES = [
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_FILES)));
   self.skipWaiting();
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {

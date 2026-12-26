@@ -13,7 +13,7 @@ class FakeElement {
     this.dataset = {};
     this.style = {};
     this.attributes = {};
-    this.classList = { toggle() {} };
+    this.classList = { toggle() {}, add() {}, remove() {} };
     this.value = "";
     this.textContent = "";
     this.hidden = false;
@@ -62,9 +62,9 @@ class FakeInput extends FakeElement {
   }
 }
 
-function createPlanner({ firebase } = {}) {
+function createPlanner({ firebase, storageData } = {}) {
   const elements = new Map();
-  const storage = new Map();
+  const storage = new Map(Object.entries(storageData || {}));
   const document = {
     body: new FakeElement("body"),
     getElementById(id) {
@@ -116,6 +116,7 @@ function createPlanner({ firebase } = {}) {
   vm.runInContext(source, context);
   return {
     elements,
+    storage,
     getElement: (id) => document.getElementById(id),
     evaluate: (expression) => vm.runInContext(expression, context)
   };
@@ -227,17 +228,30 @@ function createFirestoreBackend() {
   };
 
   function createFirebaseSdk(uid) {
+    const authListeners = new Set();
     const auth = {
       currentUser: null,
-      onAuthStateChanged(callback) { callback(this.currentUser); return () => {}; },
-      async signInAnonymously() {
-        this.currentUser = { uid };
+      onAuthStateChanged(callback) {
+        authListeners.add(callback);
+        callback(this.currentUser);
+        return () => authListeners.delete(callback);
+      },
+      async signInWithPopup() {
+        this.currentUser = { uid, email: `${uid}@example.test` };
+        for (const callback of authListeners) callback(this.currentUser);
         return { user: this.currentUser };
+      },
+      async signOut() {
+        this.currentUser = null;
+        for (const callback of authListeners) callback(null);
       }
     };
     const app = { auth: () => auth, firestore: () => firestore };
+    const firebaseAuth = () => auth;
+    firebaseAuth.GoogleAuthProvider = class GoogleAuthProvider {};
     return {
       apps: [],
+      auth: firebaseAuth,
       initializeApp() { this.apps.push(app); return app; },
       app: () => app,
       firestore: sdkFirestore
@@ -268,6 +282,28 @@ test("quick logs use the selected subject and reset clears an active timer", () 
   elements.get("reset-all").fire("click");
   assert.equal(evaluate("state.timer.startedAt === null && state.timer.elapsedMs === 0"), true);
   assert.equal(elements.get("timer-toggle").textContent, "Start");
+});
+
+test("daily goal input is in hours while study logs remain minute-accurate", () => {
+  const planner = createPlanner();
+  planner.getElement("daily-goal").value = "7.5";
+  planner.getElement("daily-goal").fire("change");
+  assert.equal(planner.evaluate("state.dailyGoalMinutes"), 450);
+  assert.equal(planner.getElement("daily-goal").value, "7.5");
+});
+
+test("weekly summary graph and table use per-subject data and hour totals", () => {
+  const planner = createPlanner();
+  planner.evaluate(`state.logs[todayKey()] = {
+    total: 120,
+    subjects: { Physics: 60, Chemistry: 30, Maths: 30 }
+  }; renderWeekChart()`);
+  assert.equal(planner.getElement("weekly-total").textContent, "2h this week");
+  assert.equal(planner.getElement("week-chart").children.length, 7);
+  const today = planner.getElement("week-table-body").children.at(-1);
+  assert.deepEqual(today.children.slice(1).map((cell) => cell.textContent), [
+    "1.0h", "0.5h", "0.5h", "2.0h / 6.0h"
+  ]);
 });
 
 test("completing a revision schedules a seven-day reminder", () => {
@@ -303,6 +339,34 @@ test("mock log stores score, optional accuracy counts, and reflection", () => {
   assert.equal(evaluate("state.mocks[0].score"), 142);
   assert.equal(evaluate("state.mocks[0].correct"), 40);
   assert.equal(evaluate("state.mocks[0].note"), "Review sign errors");
+});
+
+test("Google account migration restores progress on another device without leaking it to another account", async () => {
+  const backend = createFirestoreBackend();
+  const legacyState = JSON.stringify({
+    progress: { "p1-1": { rev: true, pyq: true, pyqCount: 8 } },
+    logs: {}
+  });
+  const first = createPlanner({
+    firebase: backend.createFirebaseSdk("account-one"),
+    storageData: { jee2027_tracker_v2: legacyState }
+  });
+  first.getElement("google-sign-in").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(backend.documents.get("userData/account-one").state.progress["p1-1"].pyqCount, 8);
+
+  const second = createPlanner({ firebase: backend.createFirebaseSdk("account-one") });
+  second.getElement("google-sign-in").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(second.evaluate("state.progress['p1-1'].rev"), true);
+
+  const otherAccount = createPlanner({
+    firebase: backend.createFirebaseSdk("account-two"),
+    storageData: Object.fromEntries(first.storage)
+  });
+  otherAccount.getElement("google-sign-in").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(otherAccount.evaluate("state.progress['p1-1']"), undefined);
 });
 
 test("one friend creates a Firestore room and checklist changes sync to the other", async () => {
@@ -342,4 +406,17 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
   await new Promise((resolve) => setTimeout(resolve, 220));
   const friendView = friend.evaluate("roomMembers['owner-uid'].chapterProgress.find(chapter => chapter.id === 'p1-1')");
   assert.equal(friendView.rev, true);
+
+  await owner.evaluate(`sendRoomPost("note", "Review vectors together")`);
+  await owner.evaluate(`sendRoomPost("chat", "Ready for the study session?")`);
+  await owner.evaluate(`sendRoomPost("poll", "Which topic next?", ["Vectors", "Mechanics"])`);
+  const poll = owner.evaluate("collaborationPosts.find((post) => post.type === 'poll')");
+  assert.equal(poll.text, "Which topic next?");
+  await owner.evaluate(`voteInPoll("${poll.id}", 1)`);
+  assert.equal(
+    backend.documents.get(`studyRooms/${roomCode}/posts/${poll.id}`).votes["owner-uid"],
+    "Mechanics"
+  );
+  owner.getElement("open-room-stats").fire("click");
+  assert.equal(owner.getElement("room-stats-modal").hidden, false);
 });

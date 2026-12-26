@@ -30,6 +30,17 @@
       </div>
     </header>
 
+    <section class="card account-bar" aria-label="Account sync">
+      <div>
+        <p class="eyebrow">YOUR ACCOUNT</p>
+        <p id="account-status" class="account-status" role="status">Sign in to sync your progress across devices.</p>
+      </div>
+      <div class="row wrap">
+        <button type="button" class="btn primary" id="google-sign-in">Continue with Google</button>
+        <button type="button" class="btn ghost" id="google-sign-out" hidden>Sign out</button>
+      </div>
+    </section>
+
     <section class="card guidance" aria-labelledby="guidance-title">
       <div class="card-head">
         <div>
@@ -73,14 +84,14 @@
         <div class="row wrap">
           <button type="button" class="btn primary" id="timer-toggle">Start</button>
           <button type="button" class="btn" id="timer-log">Save session</button>
-          <button type="button" class="btn" id="add-30">Quick log +30m</button>
+          <button type="button" class="btn" id="add-30">Quick log +0.5h</button>
           <button type="button" class="btn" id="add-60">Quick log +1h</button>
           <button type="button" class="btn ghost" id="timer-reset">Discard timer</button>
         </div>
         <div class="goal-wrap">
           <div class="goal-meta">
             <label for="daily-goal">Today's study goal</label>
-            <span><strong id="today-logged">0m</strong> / <input id="daily-goal" type="number" min="60" max="900" step="30" aria-label="Daily study goal in minutes" /> min</span>
+            <span><strong id="today-logged">0h</strong> / <input id="daily-goal" type="number" min="1" max="15" step="0.5" aria-label="Daily study goal in hours" /> h</span>
           </div>
           <div class="bar" role="progressbar" aria-label="Today's study goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="goal-progress">
             <div id="goal-bar" class="bar-fill accent"></div>
@@ -99,7 +110,7 @@
         </div>
         <span class="connection-status" id="connection-status" role="status">Room sync not configured</span>
       </div>
-      <p class="section-intro">One of you creates a room and shares the six-character code or link; your friend only needs to join. Both friends' checklist progress, custom chapters, study time and latest mock result update live.</p>
+      <p class="section-intro">Create a room and share its six-character code or link. Room stats, notes, polls, and chat stay tucked away until you open them.</p>
       <div class="row wrap room-controls">
         <label class="sr-only" for="user-name">Your name</label>
         <input id="user-name" type="text" placeholder="Your name" maxlength="24" autocomplete="name" />
@@ -109,13 +120,13 @@
         <button type="button" class="btn" id="join-room">Join room</button>
         <button type="button" class="btn" id="copy-invite" disabled>Copy invite link</button>
         <button type="button" class="btn ghost" id="leave-room" hidden>Leave room</button>
+        <button type="button" class="btn" id="open-room-stats" disabled>Room progress</button>
+        <button type="button" class="btn" id="open-notes" disabled>Shared notes & polls</button>
+        <button type="button" class="btn" id="open-chat" disabled>Room chat</button>
       </div>
       <div id="room-invite" class="room-invite" hidden>
         <label for="invite-url">Invite link (share privately)</label>
         <input id="invite-url" type="text" readonly />
-      </div>
-      <div class="compare-grid" id="members-list" aria-live="polite">
-        <div class="empty-state">Create a room to invite your study partner.</div>
       </div>
     </section>
 
@@ -128,8 +139,14 @@
           </div>
           <span class="muted" id="weekly-total"></span>
         </div>
-        <div class="week-chart" id="week-chart" role="img" aria-label="Study minutes over the last seven days"></div>
+        <div class="week-chart" id="week-chart" role="img" aria-label="Study time by subject over the last seven days"></div>
         <div class="subject-legend"><span>Physics</span><span>Chemistry</span><span>Maths</span></div>
+        <div class="table-scroll">
+          <table class="week-table">
+            <thead><tr><th>Day</th><th>Physics</th><th>Chemistry</th><th>Maths</th><th>Total / goal</th></tr></thead>
+            <tbody id="week-table-body"></tbody>
+          </table>
+        </div>
       </article>
 
       <article class="card">
@@ -176,9 +193,6 @@
             <option value="2">Tier 2</option>
             <option value="3">Tier 3</option>
           </select>
-          <button type="button" class="btn" id="export-data">Export backup</button>
-          <button type="button" class="btn" id="import-data">Import backup</button>
-          <input id="backup-file" type="file" accept="application/json,.json" hidden />
           <button type="button" class="btn ghost" id="reset-all">Reset my data</button>
         </div>
       </div>
@@ -217,8 +231,70 @@
       <div id="checklist-container" class="checklist"></div>
     </section>
 
+    <details class="card developer-panel">
+      <summary>Developer insights</summary>
+      <p class="hint">Local diagnostics for your own account and browser. This does not grant access to other users' data.</p>
+      <div id="developer-stats" class="developer-stats"></div>
+    </details>
+
+    <div class="modal-backdrop" id="room-stats-modal" role="dialog" aria-modal="true" aria-labelledby="room-stats-title" hidden>
+      <section class="modal-card">
+        <div class="card-head">
+          <h2 id="room-stats-title">Shared room progress</h2>
+          <button type="button" class="btn ghost modal-close" id="room-stats-close" aria-label="Close room progress">Close</button>
+        </div>
+        <div class="compare-grid" id="members-list" aria-live="polite">
+          <div class="empty-state">Create a room to invite your study partner.</div>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="collaboration-modal" role="dialog" aria-modal="true" aria-labelledby="collaboration-title" hidden>
+      <section class="modal-card collaboration-card">
+        <div class="card-head">
+          <h2 id="collaboration-title">Study partner space</h2>
+          <button type="button" class="btn ghost modal-close" id="collaboration-close" aria-label="Close notes and chat">Close</button>
+        </div>
+        <div class="row collaboration-tabs" role="tablist">
+          <button type="button" class="btn active" id="show-notes" role="tab" aria-selected="true">Notes & polls</button>
+          <button type="button" class="btn" id="show-chat" role="tab" aria-selected="false">Chat</button>
+        </div>
+        <section id="notes-panel" class="collaboration-panel">
+          <form id="note-form" class="collaboration-form">
+            <label for="note-text">Share a note</label>
+            <textarea id="note-text" maxlength="2000" rows="3" placeholder="Write a note for your study partner"></textarea>
+            <button type="submit" class="btn primary">Post note</button>
+          </form>
+          <form id="poll-form" class="collaboration-form poll-form">
+            <label for="poll-question">Create a poll</label>
+            <input id="poll-question" type="text" maxlength="200" placeholder="What should we practise next?" required />
+            <div class="row wrap">
+              <input id="poll-option-one" type="text" maxlength="80" placeholder="Option 1" required />
+              <input id="poll-option-two" type="text" maxlength="80" placeholder="Option 2" required />
+            </div>
+            <button type="submit" class="btn">Create poll</button>
+          </form>
+        </section>
+        <section id="chat-panel" class="collaboration-panel" hidden>
+          <form id="chat-form" class="collaboration-form row">
+            <label class="sr-only" for="chat-text">Message</label>
+            <input id="chat-text" type="text" maxlength="1000" placeholder="Write a message…" required />
+            <button type="submit" class="btn primary">Send</button>
+          </form>
+        </section>
+        <div id="collaboration-feed" class="collaboration-feed" aria-live="polite"></div>
+        <p id="collaboration-status" class="hint" role="status"></p>
+      </section>
+    </div>
+
     <p class="storage-notice" id="storage-notice" role="status" hidden></p>
-    <footer>Made for a small study partnership. Keep goals realistic, take breaks, and update the target date when official dates are announced.</footer>
+    <footer>
+      <span>Made for a small study partnership. Keep goals realistic, take breaks, and update the target date when official dates are announced.</span>
+      <span class="app-update">
+        <button type="button" class="btn ghost" id="sync-update">Sync app update</button>
+        <span id="update-status" role="status">App updates install when available.</span>
+      </span>
+    </footer>
   </main>
 
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>

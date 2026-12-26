@@ -2,7 +2,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    match /userData/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['state', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['state', 'updatedAt'])
+        && request.resource.data.state is map
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     match /studyRooms/{roomCode} {
@@ -126,6 +138,53 @@ service cloud.firestore {
           && request.resource.data.note is string
           && request.resource.data.note.size() <= 120;
         allow delete: if roomMember();
+      }
+
+      match /posts/{postId} {
+        function roomMember() {
+          return signedIn()
+            && request.auth.uid in get(/databases/$(database)/documents/studyRooms/$(roomCode)).data.memberUids;
+        }
+
+        allow get, list: if roomMember();
+        allow create: if roomMember()
+          && request.resource.data.keys().hasAll(['type', 'uid', 'name', 'text', 'options', 'votes', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['type', 'uid', 'name', 'text', 'options', 'votes', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 24
+          && request.resource.data.createdAt == request.time
+          && (
+            (
+              request.resource.data.type in ['note', 'chat']
+              && request.resource.data.text is string
+              && request.resource.data.text.size() > 0
+              && request.resource.data.text.size() <= 2000
+              && request.resource.data.options == []
+              && request.resource.data.votes == {}
+            )
+            ||
+            (
+              request.resource.data.type == 'poll'
+              && request.resource.data.text is string
+              && request.resource.data.text.size() > 0
+              && request.resource.data.text.size() <= 200
+              && request.resource.data.options is list
+              && request.resource.data.options.size() >= 2
+              && request.resource.data.options.size() <= 4
+              && request.resource.data.votes == {}
+            )
+          );
+        allow update: if roomMember()
+          && resource.data.type == 'poll'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
+          && request.resource.data.votes is map
+          && request.resource.data.votes.keys().hasOnly(
+            get(/databases/$(database)/documents/studyRooms/$(roomCode)).data.memberUids
+          )
+          && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.votes.get(request.auth.uid, null) in resource.data.options;
+        allow delete: if false;
       }
     }
   }

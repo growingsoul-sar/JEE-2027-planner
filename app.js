@@ -2,6 +2,7 @@
 
 const STORAGE_KEY = "jee2027_tracker_v2";
 const LEGACY_STORAGE_KEY = "jee2027_tracker_v1";
+const ACCOUNT_UID_KEY = "jee2027_account_uid";
 const DEFAULT_GOAL_MINUTES = 360;
 const DEFAULT_EXAM_DATE = "2027-01-20";
 const SUBJECTS = ["Physics", "Chemistry", "Maths"];
@@ -69,6 +70,13 @@ let publishTimeout = null;
 let heartbeatTimer = null;
 let roomOperationPending = false;
 let storageWarning = "";
+let accountStateReady = false;
+let accountStatePromise = Promise.resolve();
+let cloudStateDirty = false;
+let cloudStateRevision = 0;
+let profileListener = null;
+let profileWriteTimeout = null;
+let collaborationPosts = [];
 
 function todayKey(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -268,8 +276,77 @@ function saveState() {
     saved = false;
     storageWarning = `Could not save data in this browser: ${error.message}`;
   }
+  if (firebaseUser && accountStateReady) {
+    cloudStateDirty = true;
+    cloudStateRevision++;
+    scheduleCloudSave();
+  }
   renderStorageNotice();
   return saved;
+}
+
+function profileDocument(uid = firebaseUser?.uid) {
+  return firestore.collection("userData").doc(uid);
+}
+
+function renderAccountStatus(message, isError = false) {
+  const status = document.getElementById("account-status");
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+  document.getElementById("google-sign-in").hidden = Boolean(firebaseUser);
+  document.getElementById("google-sign-out").hidden = !firebaseUser;
+}
+
+function renderState() {
+  renderChecklist();
+  renderStats();
+  renderMockList();
+  renderTimer();
+  document.getElementById("user-name").value = state.name;
+  document.getElementById("timer-subject").value = state.timer.subject;
+  document.getElementById("exam-date").value = state.examDate;
+}
+
+function applyCloudState(raw) {
+  if (profileWriteTimeout) clearTimeout(profileWriteTimeout);
+  profileWriteTimeout = null;
+  cloudStateDirty = false;
+  state = normalizeState(raw);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(ACCOUNT_UID_KEY, firebaseUser.uid);
+  } catch (error) {
+    storageWarning = `Could not cache account data in this browser: ${error.message}`;
+    renderStorageNotice();
+  }
+  renderState();
+  publishRoomState();
+}
+
+function scheduleCloudSave() {
+  if (profileWriteTimeout) clearTimeout(profileWriteTimeout);
+  profileWriteTimeout = setTimeout(() => {
+    profileWriteTimeout = null;
+    flushCloudState();
+  }, 400);
+}
+
+async function flushCloudState() {
+  if (!firebaseUser || !accountStateReady || !firestore) return;
+  const uid = firebaseUser.uid;
+  const revision = cloudStateRevision;
+  if (profileWriteTimeout) clearTimeout(profileWriteTimeout);
+  profileWriteTimeout = null;
+  try {
+    await profileDocument(uid).set({
+      state: JSON.parse(JSON.stringify(state)),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    if (firebaseUser?.uid === uid && revision === cloudStateRevision) cloudStateDirty = false;
+  } catch (error) {
+    renderAccountStatus(`Account sync failed: ${error.message}`, true);
+    throw error;
+  }
 }
 
 function renderStorageNotice() {
@@ -287,6 +364,13 @@ function getTodayLog() {
 
 function getTodayMinutes() {
   return getTodayLog().total;
+}
+
+function formatStudyTime(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const remaining = minutes % 60;
+  if (!hours) return `${remaining}m`;
+  return remaining ? `${hours}h ${remaining}m` : `${hours}h`;
 }
 
 function getElapsedMs() {
@@ -357,16 +441,17 @@ function renderStats() {
   }
 
   const minutes = getTodayMinutes();
-  document.getElementById("today-logged").textContent = `${minutes}m`;
-  document.getElementById("daily-goal").value = String(state.dailyGoalMinutes);
+  document.getElementById("today-logged").textContent = formatStudyTime(minutes);
+  document.getElementById("daily-goal").value = String(state.dailyGoalMinutes / 60);
   const goalPercent = Math.min(100, Math.round((minutes / state.dailyGoalMinutes) * 100));
   document.getElementById("goal-bar").style.width = `${goalPercent}%`;
   document.getElementById("goal-progress").setAttribute("aria-valuenow", String(goalPercent));
   document.getElementById("subject-today").textContent = SUBJECTS
-    .map((subject) => `${subject}: ${getTodayLog().subjects[subject]}m`)
+    .map((subject) => `${subject}: ${formatStudyTime(getTodayLog().subjects[subject])}`)
     .join(" · ");
   renderGuidance();
   renderWeekChart();
+  renderDeveloperStats();
   renderFriendRoom();
 }
 
@@ -391,13 +476,14 @@ function renderGuidance() {
   const logged = getTodayMinutes();
   document.getElementById("streak-note").textContent = logged >= goal
     ? "Daily goal reached — nice work"
-    : `${Math.max(0, goal - logged)}m to your daily goal`;
+    : `${formatStudyTime(Math.max(0, goal - logged))} to your daily goal`;
 }
 
 function renderWeekChart() {
   const chart = document.getElementById("week-chart");
   chart.replaceChildren();
   const today = new Date();
+  const days = [];
   let weeklyTotal = 0;
   for (let offset = 6; offset >= 0; offset--) {
     const date = new Date(today);
@@ -405,12 +491,15 @@ function renderWeekChart() {
     const key = todayKey(date);
     const log = state.logs[key] || blankDay();
     weeklyTotal += log.total;
+    days.push({ date, key, log });
+  }
+  const max = Math.max(state.dailyGoalMinutes, ...days.map(({ log }) => log.total), 1);
+  for (const { date, key, log } of days) {
     const column = document.createElement("div");
     column.className = "day-column";
-    column.setAttribute("aria-label", `${key}: ${log.total} study minutes`);
+    column.setAttribute("aria-label", `${key}: ${formatStudyTime(log.total)} study time`);
     const bars = document.createElement("div");
     bars.className = "stacked-bars";
-    const max = Math.max(state.dailyGoalMinutes, ...Object.values(state.logs).map((day) => normalizeDay(day).total), 1);
     for (const subject of SUBJECTS) {
       const bar = document.createElement("span");
       bar.className = `day-bar ${subject.toLowerCase()}`;
@@ -419,13 +508,68 @@ function renderWeekChart() {
       bars.append(bar);
     }
     const value = document.createElement("small");
-    value.textContent = log.total ? `${log.total}m` : "—";
+    value.textContent = log.total ? formatStudyTime(log.total) : "—";
     const label = document.createElement("span");
     label.textContent = new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "Asia/Kolkata" }).format(date);
     column.append(bars, value, label);
     chart.append(column);
   }
   document.getElementById("weekly-total").textContent = `${Math.round(weeklyTotal / 60 * 10) / 10}h this week`;
+
+  const table = document.getElementById("week-table-body");
+  table.replaceChildren();
+  for (const { date, log } of days) {
+    const row = document.createElement("tr");
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = new Intl.DateTimeFormat("en-IN", {
+      weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata"
+    }).format(date);
+    row.append(label);
+    for (const subject of SUBJECTS) {
+      const cell = document.createElement("td");
+      cell.textContent = `${(log.subjects[subject] / 60).toFixed(1)}h`;
+      row.append(cell);
+    }
+    const total = document.createElement("td");
+    total.textContent = `${(log.total / 60).toFixed(1)}h / ${(state.dailyGoalMinutes / 60).toFixed(1)}h`;
+    if (log.total >= state.dailyGoalMinutes) total.className = "goal-met";
+    row.append(total);
+    table.append(row);
+  }
+}
+
+function renderDeveloperStats() {
+  const container = document.getElementById("developer-stats");
+  if (!container) return;
+  container.replaceChildren();
+  const completed = getChapters().filter((chapter) => {
+    const progress = state.progress[chapter.id] || {};
+    return progress.rev && progress.pyq;
+  }).length;
+  const totalMinutes = Object.values(state.logs).reduce((total, day) => total + normalizeDay(day).total, 0);
+  const entries = [
+    ["Account UID", firebaseUser?.uid || "Signed out"],
+    ["Cloud state", accountStateReady ? "Connected" : "Not connected"],
+    ["Room", activeRoom || "None"],
+    ["Completed chapters", `${completed} / ${getChapters().length}`],
+    ["PYQs attempted", String(totalPyqsAttempted())],
+    ["Review reminders due", String(Object.values(state.reviewDue).filter((date) => date <= todayKey()).length)],
+    ["Today's goal", `${(state.dailyGoalMinutes / 60).toFixed(1)}h`],
+    ["Today's study time", formatStudyTime(getTodayMinutes())],
+    ["Logged study time", formatStudyTime(totalMinutes)],
+    ["Mock tests", String(state.mocks.length)],
+    ["Saved study days", String(Object.keys(state.logs).length)],
+    ["Timer state", state.timer.startedAt ? "Running" : "Stopped"]
+  ];
+  for (const [label, value] of entries) {
+    const item = document.createElement("div");
+    item.className = "developer-stat";
+    const strong = document.createElement("strong");
+    strong.textContent = value;
+    item.append(strong, document.createTextNode(label));
+    container.append(item);
+  }
 }
 
 function renderMockList() {
@@ -480,7 +624,8 @@ function renderChecklist() {
       for (const chapter of chapters) {
         const progress = state.progress[chapter.id] || {};
         const row = document.createElement("div");
-        row.className = "chapter-row";
+        const completed = progress.rev && progress.pyq;
+        row.className = `chapter-row subject-${chapter.subject.toLowerCase()}${completed ? " completed" : ""}`;
         const details = document.createElement("div");
         details.className = "chapter-row-main";
         const name = document.createElement("div");
@@ -631,26 +776,107 @@ async function ensureFirebase() {
       firebaseAuth = firebaseApp.auth();
       firestore = firebaseApp.firestore();
       await new Promise((resolve, reject) => {
-        let unsubscribe;
-        unsubscribe = firebaseAuth.onAuthStateChanged((user) => {
-          if (unsubscribe) unsubscribe();
+        let initialState = true;
+        firebaseAuth.onAuthStateChanged((user) => {
           firebaseUser = user;
-          resolve();
+          const firstState = initialState;
+          initialState = false;
+          accountStatePromise = handleAccountState(user);
+          accountStatePromise.then(() => {
+            if (firstState) resolve();
+          }).catch((error) => {
+            if (firstState) reject(error);
+            else renderAccountStatus(`Could not load account data: ${error.message}`, true);
+          });
         }, (error) => {
-          if (unsubscribe) unsubscribe();
           reject(error);
         });
       });
-      if (!firebaseUser) {
-        const credential = await firebaseAuth.signInAnonymously();
-        firebaseUser = credential.user;
-      }
     })().catch((error) => {
       firebaseReadyPromise = null;
       throw error;
     });
   }
   return firebaseReadyPromise;
+}
+
+async function handleAccountState(user) {
+  accountStateReady = false;
+  if (profileWriteTimeout) clearTimeout(profileWriteTimeout);
+  profileWriteTimeout = null;
+  cloudStateDirty = false;
+  cloudStateRevision++;
+  if (profileListener) profileListener();
+  profileListener = null;
+  if (!user) {
+    if (activeRoom) cleanRoomListeners();
+    activeRoom = null;
+    roomMembers = {};
+    collaborationPosts = [];
+    renderAccountStatus("Sign in with Google to sync progress across devices.");
+    renderFriendRoom();
+    renderCollaborationFeed();
+    return;
+  }
+
+  let previousUid = "";
+  try {
+    previousUid = localStorage.getItem(ACCOUNT_UID_KEY) || "";
+  } catch (error) {
+    storageWarning = `Could not read this browser's account cache: ${error.message}`;
+    renderStorageNotice();
+  }
+  if (previousUid && previousUid !== user.uid) state = defaultState();
+  const profileRef = profileDocument(user.uid);
+  const snapshot = await profileRef.get();
+  if (snapshot.exists && snapshot.data()?.state) {
+    state = normalizeState(snapshot.data().state);
+  } else {
+    if (previousUid && previousUid !== user.uid) state = defaultState();
+    await profileRef.set({
+      state: JSON.parse(JSON.stringify(state)),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  }
+  try {
+    localStorage.setItem(ACCOUNT_UID_KEY, user.uid);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    storageWarning = `Could not cache account data in this browser: ${error.message}`;
+    renderStorageNotice();
+  }
+  accountStateReady = true;
+  renderState();
+  renderAccountStatus(`Synced to ${user.email || "your Google account"}.`);
+  profileListener = profileRef.onSnapshot((profile) => {
+    if (firebaseUser?.uid !== user.uid || cloudStateDirty) return;
+    if (!profile.exists || !profile.data()?.state) return;
+    applyCloudState(profile.data().state);
+  }, (error) => {
+    renderAccountStatus(`Account sync failed: ${error.message}`, true);
+  });
+  if (state.roomId) connectRoom(state.roomId);
+}
+
+async function signInWithGoogle() {
+  await ensureFirebase();
+  if (firebaseUser) return;
+  const provider = new firebase.auth.GoogleAuthProvider();
+  await firebaseAuth.signInWithPopup(provider);
+  await accountStatePromise;
+}
+
+async function ensureSignedIn() {
+  await ensureFirebase();
+  if (!firebaseUser) await signInWithGoogle();
+  await accountStatePromise;
+  if (!firebaseUser) throw new Error("Sign in with Google to use shared rooms.");
+}
+
+async function signOut() {
+  if (!firebaseAuth) return;
+  if (firebaseUser && accountStateReady) await flushCloudState();
+  await firebaseAuth.signOut();
 }
 
 function memberSnapshot() {
@@ -709,6 +935,9 @@ function renderFriendRoom() {
   const active = Boolean(activeRoom && firebaseUser);
   document.getElementById("copy-invite").disabled = !active;
   document.getElementById("leave-room").hidden = !active;
+  document.getElementById("open-room-stats").disabled = !active;
+  document.getElementById("open-notes").disabled = !active;
+  document.getElementById("open-chat").disabled = !active;
   const invite = document.getElementById("room-invite");
   if (active) {
     invite.hidden = false;
@@ -721,6 +950,8 @@ function renderFriendRoom() {
 
   list.replaceChildren();
   if (!active) {
+    document.getElementById("room-stats-modal").hidden = true;
+    document.getElementById("collaboration-modal").hidden = true;
     const empty = document.createElement("div");
     empty.className = "empty-state";
     empty.textContent = "Create a room to invite your study partner.";
@@ -748,23 +979,29 @@ function renderFriendRoom() {
     const stat = document.createElement("div");
     stat.className = "compare-stat";
     const isToday = member.date === todayKey();
-    stat.textContent = `${Number(member.pct) || 0}% checklist · ${isToday ? Number(member.minsToday) || 0 : 0}m today · Tier 1 ${member.tierOne || "0/0"} · ${Number(member.pyqsAttempted) || 0} PYQs`;
+    stat.textContent = `${Number(member.pct) || 0}% checklist · ${isToday ? formatStudyTime(Number(member.minsToday) || 0) : "0m"} today · Tier 1 ${member.tierOne || "0/0"} · ${Number(member.pyqsAttempted) || 0} PYQs`;
     const online = document.createElement("div");
     online.className = "member-presence";
     const updatedAt = typeof member.updatedAt?.toMillis === "function" ? member.updatedAt.toMillis() : 0;
     online.textContent = Date.now() - updatedAt < 90000 ? "Online now" : "Last shared progress saved";
     box.append(title, stat, online);
+    if (member.subjectProgress && typeof member.subjectProgress === "object") {
+      const subjects = document.createElement("div");
+      subjects.className = "member-presence";
+      subjects.textContent = `Syllabus: ${SUBJECTS.map((subject) => `${subject} ${Number(member.subjectProgress[subject]) || 0}%`).join(" · ")}`;
+      box.append(subjects);
+    }
     if (member.latestMock && member.latestMock.date) {
       const mock = document.createElement("div");
       mock.className = "member-mock";
       const accuracy = Number.isFinite(member.latestMock.accuracy) ? ` · ${member.latestMock.accuracy}% accuracy` : "";
-      mock.textContent = `Latest mock: ${member.latestMock.score}/${member.latestMock.total}${accuracy}`;
+      mock.textContent = `Latest mock (${member.latestMock.date}): ${member.latestMock.score}/${member.latestMock.total}${accuracy}`;
       box.append(mock);
     }
     if (member.subjectMinutes && member.date === todayKey()) {
       const subjects = document.createElement("div");
       subjects.className = "member-presence";
-      subjects.textContent = SUBJECTS.map((subject) => `${subject} ${Number(member.subjectMinutes[subject]) || 0}m`).join(" · ");
+      subjects.textContent = SUBJECTS.map((subject) => `${subject} ${formatStudyTime(Number(member.subjectMinutes[subject]) || 0)}`).join(" · ");
       box.append(subjects);
     }
     if (Array.isArray(member.chapterProgress) && member.chapterProgress.length) {
@@ -794,6 +1031,97 @@ function renderFriendRoom() {
     waiting.className = "empty-state";
     waiting.textContent = "Waiting for your friend to join with the invite code.";
     list.append(waiting);
+  }
+}
+
+function renderCollaborationFeed() {
+  const feed = document.getElementById("collaboration-feed");
+  if (!feed) return;
+  const chatMode = !document.getElementById("chat-panel").hidden;
+  const posts = collaborationPosts
+    .filter((post) => chatMode ? post.type === "chat" : post.type !== "chat")
+    .slice(-100);
+  feed.replaceChildren();
+  if (!posts.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = chatMode ? "No messages yet. Start the conversation." : "No shared notes or polls yet.";
+    feed.append(empty);
+    return;
+  }
+  for (const post of posts) {
+    const item = document.createElement("article");
+    item.className = "feed-item";
+    const meta = document.createElement("div");
+    meta.className = "feed-meta";
+    const author = document.createElement("strong");
+    author.textContent = post.name || "Study partner";
+    const type = document.createElement("span");
+    type.textContent = post.type === "poll" ? "Poll" : post.type === "chat" ? "Chat" : "Note";
+    meta.append(author, type);
+    const body = document.createElement("p");
+    body.textContent = post.text || "";
+    item.append(meta, body);
+    if (post.type === "poll" && Array.isArray(post.options)) {
+      const choices = document.createElement("div");
+      choices.className = "poll-options";
+      const votes = post.votes && typeof post.votes === "object" ? post.votes : {};
+      for (let index = 0; index < post.options.length; index++) {
+        const option = post.options[index];
+        const choice = document.createElement("button");
+        choice.type = "button";
+        choice.className = "btn poll-option";
+        choice.dataset.pollId = post.id;
+        choice.dataset.optionIndex = String(index);
+        choice.textContent = option;
+        const count = Object.values(votes).filter((vote) => vote === option).length;
+        const result = document.createElement("span");
+        result.textContent = `${count} vote${count === 1 ? "" : "s"}${votes[firebaseUser?.uid] === option ? " · your vote" : ""}`;
+        choice.append(result);
+        choices.append(choice);
+      }
+      item.append(choices);
+    }
+    feed.append(item);
+  }
+  feed.scrollTop = feed.scrollHeight;
+}
+
+async function sendRoomPost(type, text, options = []) {
+  if (!activeRoom || !firebaseUser) {
+    document.getElementById("collaboration-status").textContent = "Join a study room before sharing.";
+    return false;
+  }
+  const cleanText = text.trim();
+  if (!cleanText) return false;
+  try {
+    const id = makeCustomChapterId().slice(7);
+    await roomDocument().collection("posts").doc(id).set({
+      type,
+      uid: firebaseUser.uid,
+      name: state.name || firebaseUser.displayName || "Study partner",
+      text: cleanText.slice(0, type === "poll" ? 200 : 2000),
+      options: type === "poll" ? options.slice(0, 4) : [],
+      votes: {},
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    document.getElementById("collaboration-status").textContent = "Shared with your study partner.";
+    return true;
+  } catch (error) {
+    document.getElementById("collaboration-status").textContent = `Could not share: ${error.message}`;
+    return false;
+  }
+}
+
+async function voteInPoll(postId, optionIndex) {
+  const post = collaborationPosts.find((item) => item.id === postId && item.type === "poll");
+  if (!post || !firebaseUser || !post.options?.[optionIndex]) return;
+  try {
+    const votes = { ...(post.votes || {}), [firebaseUser.uid]: post.options[optionIndex] };
+    await roomDocument().collection("posts").doc(postId).set({ votes }, { merge: true });
+    document.getElementById("collaboration-status").textContent = "Vote saved.";
+  } catch (error) {
+    document.getElementById("collaboration-status").textContent = `Could not save vote: ${error.message}`;
   }
 }
 
@@ -848,7 +1176,20 @@ function attachRoomListeners(roomId, chapterSeeds = []) {
     publishRoomState();
   }, (error) => roomStatus(`Chapter sync failed: ${error.message}`, true)));
 
+  roomListeners.push(roomRef.collection("posts").onSnapshot((snapshot) => {
+    collaborationPosts = snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
+    collaborationPosts.sort((a, b) => {
+      const aTime = typeof a.createdAt?.toMillis === "function" ? a.createdAt.toMillis() : 0;
+      const bTime = typeof b.createdAt?.toMillis === "function" ? b.createdAt.toMillis() : 0;
+      return aTime - bTime;
+    });
+    renderCollaborationFeed();
+  }, (error) => {
+    document.getElementById("collaboration-status").textContent = `Room messages failed to load: ${error.message}`;
+  }));
+
   renderFriendRoom();
+  renderCollaborationFeed();
   publishRoomState();
   heartbeatTimer = setInterval(publishRoomState, 30000);
   seedRoomChapters(roomId, chapterSeeds)
@@ -867,7 +1208,7 @@ async function connectRoom(roomId, { create = false } = {}) {
   }
   roomStatus("Connecting to room…");
   try {
-    await ensureFirebase();
+    await ensureSignedIn();
     const roomRef = roomDocument(code);
     if (!create) {
       await firestore.runTransaction(async (transaction) => {
@@ -900,7 +1241,7 @@ async function createRoom() {
   document.getElementById("join-room").disabled = true;
   const chapterSeeds = [...state.customChapters];
   try {
-    await ensureFirebase();
+    await ensureSignedIn();
     let createdCode = "";
     for (let attempt = 0; attempt < 5 && !createdCode; attempt++) {
       const code = makeRoomId();
@@ -1055,60 +1396,6 @@ function discardTimer() {
   renderTimer();
 }
 
-function exportBackup() {
-  try {
-    const backup = { ...state, roomId: "" };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-    const downloadUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = downloadUrl;
-    link.download = `jee2027-backup-${todayKey()}.json`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
-    storageWarning = "Backup downloaded. It does not include your room invite code.";
-    renderStorageNotice();
-  } catch (error) {
-    storageWarning = `Could not export backup: ${error.message}`;
-    renderStorageNotice();
-  }
-}
-
-async function importBackup(file) {
-  if (!file) return;
-  try {
-    if (file.size > 1000000) throw new Error("Backup file is larger than 1 MB.");
-    const importedData = JSON.parse(await file.text());
-    if (!importedData || typeof importedData !== "object" || Array.isArray(importedData)
-        || !("progress" in importedData) || !("logs" in importedData)) {
-      throw new Error("This file does not look like a planner backup.");
-    }
-    const roomChapters = [...state.customChapters];
-    state = normalizeState(importedData);
-    if (activeRoom) state.customChapters = roomChapters;
-    state.roomId = activeRoom || "";
-    const saved = saveState();
-    renderChecklist();
-    renderStats();
-    renderMockList();
-    renderTimer();
-    document.getElementById("user-name").value = state.name;
-    document.getElementById("timer-subject").value = state.timer.subject;
-    document.getElementById("exam-date").value = state.examDate;
-    if (saved) {
-      storageWarning = "Backup imported successfully.";
-      renderStorageNotice();
-    }
-    publishRoomState();
-  } catch (error) {
-    storageWarning = `Could not import backup: ${error.message}`;
-    renderStorageNotice();
-  } finally {
-    document.getElementById("backup-file").value = "";
-  }
-}
-
 function makeCustomChapterId() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -1199,7 +1486,91 @@ async function addChapter(event) {
   document.getElementById("chapter-form").reset();
 }
 
+function setCollaborationTab(mode) {
+  const chatMode = mode === "chat";
+  document.getElementById("notes-panel").hidden = chatMode;
+  document.getElementById("chat-panel").hidden = !chatMode;
+  document.getElementById("show-notes").classList.toggle("active", !chatMode);
+  document.getElementById("show-notes").setAttribute("aria-selected", String(!chatMode));
+  document.getElementById("show-chat").classList.toggle("active", chatMode);
+  document.getElementById("show-chat").setAttribute("aria-selected", String(chatMode));
+  renderCollaborationFeed();
+}
+
 function bindEvents() {
+  document.getElementById("google-sign-in").addEventListener("click", async () => {
+    renderAccountStatus("Opening Google sign-in…");
+    try {
+      await signInWithGoogle();
+    } catch (error) {
+      renderAccountStatus(`Google sign-in failed: ${error.message}`, true);
+    }
+  });
+  document.getElementById("google-sign-out").addEventListener("click", async () => {
+    try {
+      await signOut();
+    } catch (error) {
+      renderAccountStatus(`Could not sign out: ${error.message}`, true);
+    }
+  });
+
+  document.getElementById("open-room-stats").addEventListener("click", () => {
+    if (activeRoom) document.getElementById("room-stats-modal").hidden = false;
+  });
+  document.getElementById("open-notes").addEventListener("click", () => {
+    if (activeRoom) document.getElementById("collaboration-modal").hidden = false;
+    setCollaborationTab("notes");
+  });
+  document.getElementById("open-chat").addEventListener("click", () => {
+    if (activeRoom) document.getElementById("collaboration-modal").hidden = false;
+    setCollaborationTab("chat");
+  });
+  document.getElementById("room-stats-close").addEventListener("click", () => {
+    document.getElementById("room-stats-modal").hidden = true;
+  });
+  document.getElementById("collaboration-close").addEventListener("click", () => {
+    document.getElementById("collaboration-modal").hidden = true;
+  });
+  for (const modalId of ["room-stats-modal", "collaboration-modal"]) {
+    document.getElementById(modalId).addEventListener("click", (event) => {
+      if (event.target === event.currentTarget) event.currentTarget.hidden = true;
+    });
+  }
+
+  document.getElementById("show-notes").addEventListener("click", () => {
+    setCollaborationTab("notes");
+  });
+  document.getElementById("show-chat").addEventListener("click", () => {
+    setCollaborationTab("chat");
+  });
+  document.getElementById("note-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = document.getElementById("note-text");
+    if (await sendRoomPost("note", input.value)) input.value = "";
+  });
+  document.getElementById("chat-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = document.getElementById("chat-text");
+    if (await sendRoomPost("chat", input.value)) input.value = "";
+  });
+  document.getElementById("poll-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const question = document.getElementById("poll-question").value.trim();
+    const options = [
+      document.getElementById("poll-option-one").value.trim(),
+      document.getElementById("poll-option-two").value.trim()
+    ];
+    if (!question || options.some((option) => !option) || options[0].toLowerCase() === options[1].toLowerCase()) {
+      document.getElementById("collaboration-status").textContent = "Enter a question and two different poll options.";
+      return;
+    }
+    if (await sendRoomPost("poll", question, options)) event.target.reset();
+  });
+  document.getElementById("collaboration-feed").addEventListener("click", (event) => {
+    const option = event.target.closest("button[data-poll-id]");
+    if (option) voteInPoll(option.dataset.pollId, Number(option.dataset.optionIndex));
+  });
+
   document.getElementById("checklist-container").addEventListener("change", (event) => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || !["checkbox", "number"].includes(input.type)) return;
@@ -1290,11 +1661,11 @@ function bindEvents() {
 
   document.getElementById("daily-goal").addEventListener("change", (event) => {
     const value = Number(event.target.value);
-    if (!Number.isFinite(value) || value < 60 || value > 900) {
-      event.target.value = String(state.dailyGoalMinutes);
+    if (!Number.isFinite(value) || value < 1 || value > 15 || !Number.isInteger(value * 2)) {
+      event.target.value = String(state.dailyGoalMinutes / 60);
       return;
     }
-    state.dailyGoalMinutes = Math.round(value / 30) * 30;
+    state.dailyGoalMinutes = Math.round(value * 2) * 30;
     saveState();
     renderStats();
   });
@@ -1349,14 +1720,6 @@ function bindEvents() {
     document.getElementById("mock-incorrect").value = "";
   });
 
-  document.getElementById("export-data").addEventListener("click", exportBackup);
-  document.getElementById("import-data").addEventListener("click", () => {
-    document.getElementById("backup-file").click();
-  });
-  document.getElementById("backup-file").addEventListener("change", (event) => {
-    importBackup(event.target.files?.[0]);
-  });
-
   document.getElementById("reset-all").addEventListener("click", () => {
     if (!window.confirm("Reset your checklist, study logs, timer and mock history? Your current room will also show the reset progress.")) return;
     const roomChapters = [...state.customChapters];
@@ -1382,8 +1745,48 @@ function bindEvents() {
     connectRoom(state.roomId);
   } else {
     roomStatus(isFirebaseConfigured()
-      ? "Ready to create a room or join with an invite code."
+      ? "Sign in with Google to create or join a room."
       : "Add your Firebase project config to enable room sync.");
+  }
+}
+
+async function checkForAppUpdate() {
+  const status = document.getElementById("update-status");
+  const button = document.getElementById("sync-update");
+  button.disabled = true;
+  status.textContent = "Saving progress and checking…";
+  try {
+    if (firebaseUser && accountStateReady) await flushCloudState();
+    if (!("serviceWorker" in navigator)) {
+      status.textContent = "App update checks are not supported in this browser.";
+      return;
+    }
+    const registration = await navigator.serviceWorker.getRegistration()
+      || await navigator.serviceWorker.register("./sw.js");
+    await registration.update();
+    let waitingWorker = registration.waiting;
+    if (!waitingWorker && registration.installing) {
+      const worker = registration.installing;
+      if (!["installed", "activated", "redundant"].includes(worker.state)) {
+        await new Promise((resolve) => {
+          worker.addEventListener("statechange", () => {
+            if (["installed", "activated", "redundant"].includes(worker.state)) resolve();
+          });
+        });
+      }
+      waitingWorker = registration.waiting;
+    }
+    if (!waitingWorker) {
+      status.textContent = "You're using the latest version.";
+      return;
+    }
+    status.textContent = "Installing update…";
+    navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+    waitingWorker.postMessage("SKIP_WAITING");
+  } catch (error) {
+    status.textContent = `Could not check for an app update: ${error.message}`;
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1403,6 +1806,7 @@ renderMockList();
 renderTimer();
 renderStorageNotice();
 updateCountdown();
+document.getElementById("sync-update").addEventListener("click", checkForAppUpdate);
 if (window.FIREBASE_CONFIG?.apiKey && !window.FIREBASE_CONFIG.apiKey.includes("YOUR_")) {
   ensureFirebase().catch((error) => console.warn("Firebase preconnection failed; it will retry when you create or join a room.", error));
 }

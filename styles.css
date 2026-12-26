@@ -13,8 +13,87 @@
   --maths: #b18bff;
 }
 
+.chapter-row.completed {
+  border-color: color-mix(in srgb, var(--green) 48%, var(--line));
+  background: linear-gradient(105deg, color-mix(in srgb, var(--green) 12%, var(--panel-2)), var(--panel-2) 75%);
+}
+
+.chapter-row.completed .chapter-name::after {
+  content: "  COMPLETE";
+  color: var(--green);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.chapter-row.subject-physics:not(.completed) { border-left: 3px solid var(--physics); }
+.chapter-row.subject-chemistry:not(.completed) { border-left: 3px solid var(--chemistry); }
+.chapter-row.subject-maths:not(.completed) { border-left: 3px solid var(--maths); }
+
 * {
   box-sizing: border-box;
+}
+
+.account-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 15px;
+}
+
+.account-bar p { margin-bottom: 0; }
+.account-status { color: var(--muted); font-size: 0.84rem; }
+.account-status.error { color: #ff9e9e; }
+
+.table-scroll { overflow-x: auto; margin-top: 12px; }
+.week-table { width: 100%; border-collapse: collapse; font-size: 0.76rem; }
+.week-table th, .week-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.week-table th:first-child, .week-table td:first-child { text-align: left; }
+.week-table th { color: var(--muted); font-weight: 650; }
+.week-table td:last-child { font-weight: 700; }
+.week-table .goal-met { color: var(--green); }
+
+.developer-panel summary { cursor: pointer; font-weight: 700; }
+.developer-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.developer-stat { padding: 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+.developer-stat strong { display: block; color: var(--text); font-size: 0.92rem; }
+
+.modal-backdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgb(0 0 0 / 72%);
+}
+.modal-backdrop[hidden] { display: none; }
+.modal-card { width: min(760px, 100%); max-height: min(85vh, 900px); overflow: auto; padding: 17px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 20px 70px rgb(0 0 0 / 45%); }
+.collaboration-card { width: min(680px, 100%); }
+.collaboration-tabs { margin-bottom: 12px; }
+.collaboration-tabs .active { border-color: var(--green); color: var(--green); }
+.collaboration-form { display: grid; gap: 7px; margin: 10px 0; }
+.collaboration-form label { color: var(--muted); font-size: 0.8rem; }
+.collaboration-form textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: var(--panel-2); color: var(--text); font: inherit; }
+.collaboration-form input { min-width: 0; flex: 1; }
+.poll-form .row > input { width: 40%; }
+.collaboration-feed { display: grid; gap: 8px; max-height: 42vh; overflow-y: auto; margin-top: 12px; }
+.feed-item { padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); overflow-wrap: anywhere; }
+.feed-meta { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--muted); font-size: 0.72rem; }
+.feed-item p { margin: 0; white-space: pre-wrap; }
+.poll-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.poll-option { display: flex; align-items: center; gap: 6px; }
+.poll-option span { color: var(--muted); font-size: 0.74rem; }
+
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.77rem; }
+.app-update { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.app-update > span { font-size: 0.7rem; }
+
+@media (max-width: 560px) {
+  .account-bar { align-items: flex-start; flex-direction: column; }
+  .mock-list li:not(.empty-state) { grid-template-columns: 1fr auto; }
+  .mock-list li span:last-child { grid-column: 1 / -1; }
 }
 
 body {
@@ -413,6 +492,7 @@ button.ghost {
   width: min(100%, 24px);
   height: 100%;
   display: flex;
+  flex-direction: column-reverse;
   align-items: flex-end;
   overflow: hidden;
   border-radius: 5px 5px 2px 2px;
@@ -421,6 +501,7 @@ button.ghost {
 
 .day-bar {
   width: 100%;
+  flex: 0 0 auto;
   min-height: 0;
 }
 
