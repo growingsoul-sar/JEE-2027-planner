@@ -296,7 +296,8 @@ test("weekly summary graph and table use per-subject data and hour totals", () =
   const planner = createPlanner();
   planner.evaluate(`state.logs[todayKey()] = {
     total: 120,
-    subjects: { Physics: 60, Chemistry: 30, Maths: 30 }
+    subjects: { Physics: 60, Chemistry: 30, Maths: 30 },
+    goalMinutes: 360
   }; renderWeekChart()`);
   assert.equal(planner.getElement("weekly-total").textContent, "2h this week");
   assert.equal(planner.getElement("week-chart").children.length, 7);
@@ -304,6 +305,64 @@ test("weekly summary graph and table use per-subject data and hour totals", () =
   assert.deepEqual(today.children.slice(1).map((cell) => cell.textContent), [
     "1.0h", "0.5h", "0.5h", "2.0h / 6.0h"
   ]);
+});
+
+test("checklist totals and subject counts follow added and removed chapters", async () => {
+  const planner = createPlanner();
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 92 items");
+  planner.getElement("chapter-name").value = "Custom practice";
+  planner.getElement("chapter-subject").value = "Physics";
+  planner.getElement("chapter-tier").value = "2";
+  planner.getElement("chapter-form").fire("submit");
+
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 94 items");
+  assert.equal(planner.getElement("subject-metrics").children[0].children[1].textContent, "0 / 36");
+
+  await planner.evaluate("removeChapter(state.customChapters[0].id)");
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 92 items");
+  assert.equal(planner.getElement("subject-metrics").children[0].children[1].textContent, "0 / 34");
+});
+
+test("all-time history keeps every study day and mock across state reloads", () => {
+  const planner = createPlanner();
+  planner.evaluate(`for (let index = 0; index < 60; index++) {
+    const date = addDays("2026-01-01", index);
+    state.logs[date] = {
+      total: 90,
+      subjects: { Physics: 30, Chemistry: 30, Maths: 30 },
+      goalMinutes: 360
+    };
+    state.mocks.push({
+      date, score: 120, total: 300, correct: 35, incorrect: 10, note: "Review"
+    });
+  }
+  saveState(); renderAllTimeHistory()`);
+
+  const savedDayCount = planner.evaluate("Object.keys(state.logs).length");
+  assert.equal(planner.getElement("all-study-history").children.length, savedDayCount);
+  assert.equal(planner.getElement("all-mock-history").children.length, 60);
+  const restored = createPlanner({
+    storageData: { jee2027_tracker_v2: planner.storage.get("jee2027_tracker_v2") }
+  });
+  assert.equal(restored.evaluate("state.mocks.length"), 60);
+  assert.equal(restored.evaluate("Object.keys(state.logs).length"), savedDayCount);
+  assert.equal(restored.getElement("all-mock-history").children.length, 60);
+});
+
+test("calendar rollover creates a new daily goal record without replacing history", () => {
+  const planner = createPlanner();
+  planner.evaluate(`const yesterday = addDays(todayKey(), -1);
+    state.logs[yesterday] = {
+      total: 75,
+      subjects: { Physics: 75, Chemistry: 0, Maths: 0 },
+      goalMinutes: 300
+    };
+    lastPlannerDate = yesterday;
+    refreshForCalendarDay()`);
+
+  assert.equal(planner.evaluate("state.logs[addDays(todayKey(), -1)].total"), 75);
+  assert.equal(planner.evaluate("state.logs[todayKey()].goalMinutes"), 360);
+  assert.equal(planner.evaluate("Object.keys(state.logs).length"), 2);
 });
 
 test("completing a revision schedules a seven-day reminder", () => {

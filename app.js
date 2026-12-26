@@ -6,7 +6,6 @@ const ACCOUNT_UID_KEY = "jee2027_account_uid";
 const DEFAULT_GOAL_MINUTES = 360;
 const DEFAULT_EXAM_DATE = "2027-01-20";
 const SUBJECTS = ["Physics", "Chemistry", "Maths"];
-const MAX_MOCKS = 50;
 const CHAPTERS = [
   { id: "p1-1", subject: "Physics", tier: 1, name: "Current Electricity", note: "Kirchhoff, Meter Bridge, Drift Velocity" },
   { id: "p1-2", subject: "Physics", tier: 1, name: "Electrostatics & Capacitance", note: "Gauss Law, Potential, RC networks" },
@@ -77,6 +76,7 @@ let cloudStateRevision = 0;
 let profileListener = null;
 let profileWriteTimeout = null;
 let collaborationPosts = [];
+let lastPlannerDate = todayKey();
 
 function todayKey(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -105,8 +105,8 @@ function addDays(dateString, days) {
   return date.toISOString().slice(0, 10);
 }
 
-function blankDay() {
-  return { total: 0, subjects: { Physics: 0, Chemistry: 0, Maths: 0 } };
+function blankDay(goalMinutes = null) {
+  return { total: 0, subjects: { Physics: 0, Chemistry: 0, Maths: 0 }, goalMinutes };
 }
 
 function defaultState() {
@@ -117,7 +117,7 @@ function defaultState() {
     reviewDue: {},
     customChapters: [],
     hiddenChapterIds: [],
-    logs: { [todayKey()]: blankDay() },
+    logs: { [todayKey()]: blankDay(DEFAULT_GOAL_MINUTES) },
     dailyGoalMinutes: DEFAULT_GOAL_MINUTES,
     examDate: DEFAULT_EXAM_DATE,
     timer: { elapsedMs: 0, startedAt: null, subject: "Physics" },
@@ -175,12 +175,20 @@ function normalizeDay(value) {
   day.total = Number.isFinite(total) && total >= 0
     ? Math.floor(total)
     : SUBJECTS.reduce((sum, subject) => sum + day.subjects[subject], 0);
+  const goal = Number(value.goalMinutes);
+  day.goalMinutes = Number.isFinite(goal) && goal >= 60 && goal <= 900
+    ? Math.round(goal / 30) * 30
+    : null;
   return day;
 }
 
 function normalizeState(raw) {
   const base = defaultState();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+  const rawGoal = Number(raw.dailyGoalMinutes ?? DEFAULT_GOAL_MINUTES);
+  const dailyGoalMinutes = Number.isFinite(rawGoal)
+    ? Math.min(900, Math.max(60, Math.round(rawGoal / 30) * 30))
+    : DEFAULT_GOAL_MINUTES;
 
   const customChapters = normalizeCustomChapters(raw.customChapters);
   const allowedChapterIds = new Set([...CHAPTER_IDS, ...customChapters.map((chapter) => chapter.id)]);
@@ -210,11 +218,11 @@ function normalizeState(raw) {
       if (isIsoDate(date)) logs[date] = normalizeDay(value);
     }
   }
-  if (!logs[todayKey()]) logs[todayKey()] = blankDay();
+  if (!logs[todayKey()]) logs[todayKey()] = blankDay(dailyGoalMinutes);
+  else if (!Number.isFinite(logs[todayKey()].goalMinutes)) logs[todayKey()].goalMinutes = dailyGoalMinutes;
 
   const timer = raw.timer && typeof raw.timer === "object" ? raw.timer : {};
   const elapsedMs = Number(timer.elapsedMs ?? (Number(timer.elapsedSec) * 1000));
-  const goal = Number(raw.dailyGoalMinutes ?? DEFAULT_GOAL_MINUTES);
   const roomId = typeof raw.roomId === "string" ? raw.roomId.toUpperCase() : "";
   const hiddenChapterIds = Array.isArray(raw.hiddenChapterIds)
     ? [...new Set(raw.hiddenChapterIds.filter((id) => CHAPTER_IDS.has(id)))]
@@ -224,7 +232,7 @@ function normalizeState(raw) {
     && Number.isFinite(Number(mock.score))
     && Number.isFinite(Number(mock.total))
     && Number(mock.total) > 0
-  )).slice(0, MAX_MOCKS).map((mock) => ({
+  )).map((mock) => ({
     date: mock.date,
     score: Number(mock.score),
     total: Number(mock.total),
@@ -246,7 +254,7 @@ function normalizeState(raw) {
     customChapters,
     hiddenChapterIds,
     logs,
-    dailyGoalMinutes: Number.isFinite(goal) ? Math.min(900, Math.max(60, Math.round(goal / 30) * 30)) : DEFAULT_GOAL_MINUTES,
+    dailyGoalMinutes,
     examDate: isIsoDate(raw.examDate) ? raw.examDate : base.examDate,
     timer: {
       elapsedMs: Number.isFinite(elapsedMs) && elapsedMs > 0 ? Math.min(elapsedMs, 86400000) : 0,
@@ -358,7 +366,7 @@ function renderStorageNotice() {
 }
 
 function getTodayLog() {
-  if (!state.logs[todayKey()]) state.logs[todayKey()] = blankDay();
+  if (!state.logs[todayKey()]) state.logs[todayKey()] = blankDay(state.dailyGoalMinutes);
   return state.logs[todayKey()];
 }
 
@@ -378,16 +386,18 @@ function getElapsedMs() {
   return timer.elapsedMs + (timer.startedAt ? Math.max(0, Date.now() - timer.startedAt) : 0);
 }
 
-function calcPct(progress = state.progress) {
-  const chapters = getChapters();
-  if (!chapters.length) return 0;
+function getChecklistCounts(chapters = getChapters(), progress = state.progress) {
   let done = 0;
   for (const chapter of chapters) {
     const item = progress[chapter.id] || {};
-    if (item.rev) done++;
-    if (item.pyq) done++;
+    done += Number(Boolean(item.rev)) + Number(Boolean(item.pyq));
   }
-  return Math.round((done / (chapters.length * 2)) * 100);
+  return { done, total: chapters.length * 2 };
+}
+
+function calcPct(progress = state.progress) {
+  const { done, total } = getChecklistCounts(getChapters(), progress);
+  return total ? Math.round((done / total) * 100) : 0;
 }
 
 function completedTierOne(progress = state.progress) {
@@ -413,9 +423,21 @@ function updateCountdown() {
   }
 }
 
+function refreshForCalendarDay() {
+  const currentDate = todayKey();
+  if (currentDate === lastPlannerDate) return false;
+  lastPlannerDate = currentDate;
+  getTodayLog();
+  saveState();
+  renderStats();
+  return true;
+}
+
 function renderStats() {
-  const pct = calcPct();
+  const allCounts = getChecklistCounts();
+  const pct = allCounts.total ? Math.round((allCounts.done / allCounts.total) * 100) : 0;
   const overallProgress = document.getElementById("overall-progress");
+  document.getElementById("overall-count").textContent = `${allCounts.done} / ${allCounts.total} items`;
   document.getElementById("overall-pct").textContent = `${pct}%`;
   document.getElementById("overall-bar").style.width = `${pct}%`;
   overallProgress.setAttribute("aria-valuenow", String(pct));
@@ -424,19 +446,16 @@ function renderStats() {
   metricsEl.replaceChildren();
   for (const subject of SUBJECTS) {
     const chapters = getChapters().filter((chapter) => chapter.subject === subject);
-    let done = 0;
-    for (const chapter of chapters) {
-      const item = state.progress[chapter.id] || {};
-      if (item.rev) done++;
-      if (item.pyq) done++;
-    }
+    const { done, total } = getChecklistCounts(chapters);
     const metric = document.createElement("div");
     metric.className = `metric subject-${subject.toLowerCase()}`;
     const label = document.createElement("span");
     label.textContent = subject;
     const value = document.createElement("strong");
-    value.textContent = `${chapters.length ? Math.round((done / (chapters.length * 2)) * 100) : 0}%`;
-    metric.append(label, value);
+    value.textContent = `${done} / ${total}`;
+    const percent = document.createElement("small");
+    percent.textContent = `${total ? Math.round((done / total) * 100) : 0}%`;
+    metric.append(label, value, percent);
     metricsEl.append(metric);
   }
 
@@ -451,6 +470,7 @@ function renderStats() {
     .join(" · ");
   renderGuidance();
   renderWeekChart();
+  renderAllTimeHistory();
   renderDeveloperStats();
   renderFriendRoom();
 }
@@ -482,18 +502,23 @@ function renderGuidance() {
 function renderWeekChart() {
   const chart = document.getElementById("week-chart");
   chart.replaceChildren();
-  const today = new Date();
+  const today = new Date(`${todayKey()}T12:00:00+05:30`);
   const days = [];
   let weeklyTotal = 0;
   for (let offset = 6; offset >= 0; offset--) {
     const date = new Date(today);
-    date.setDate(today.getDate() - offset);
+    date.setUTCDate(today.getUTCDate() - offset);
     const key = todayKey(date);
     const log = state.logs[key] || blankDay();
     weeklyTotal += log.total;
     days.push({ date, key, log });
   }
-  const max = Math.max(state.dailyGoalMinutes, ...days.map(({ log }) => log.total), 1);
+  const max = Math.max(
+    state.dailyGoalMinutes,
+    ...days.map(({ log }) => log.total),
+    ...days.map(({ log }) => Number(log.goalMinutes) || 0),
+    1
+  );
   for (const { date, key, log } of days) {
     const column = document.createElement("div");
     column.className = "day-column";
@@ -532,10 +557,92 @@ function renderWeekChart() {
       row.append(cell);
     }
     const total = document.createElement("td");
-    total.textContent = `${(log.total / 60).toFixed(1)}h / ${(state.dailyGoalMinutes / 60).toFixed(1)}h`;
-    if (log.total >= state.dailyGoalMinutes) total.className = "goal-met";
+    const goal = Number.isFinite(log.goalMinutes) ? log.goalMinutes : null;
+    total.textContent = `${(log.total / 60).toFixed(1)}h / ${goal === null ? "—" : `${(goal / 60).toFixed(1)}h`}`;
+    if (goal !== null && log.total >= goal) total.className = "goal-met";
     row.append(total);
     table.append(row);
+  }
+}
+
+function formatHistoryDate(date) {
+  return new Date(`${date}T12:00:00+05:30`).toLocaleDateString("en-IN", {
+    weekday: "short", day: "numeric", month: "short", year: "numeric"
+  });
+}
+
+function renderAllTimeHistory() {
+  const studyBody = document.getElementById("all-study-history");
+  const mockBody = document.getElementById("all-mock-history");
+  if (!studyBody || !mockBody) return;
+  const days = Object.entries(state.logs).sort(([a], [b]) => b.localeCompare(a));
+  const totalMinutes = days.reduce((sum, [, day]) => sum + normalizeDay(day).total, 0);
+  const trackedGoals = days.filter(([, day]) => Number.isFinite(day.goalMinutes));
+  const achievedGoals = trackedGoals.filter(([, day]) => day.total >= day.goalMinutes).length;
+  document.getElementById("history-summary").textContent =
+    `${formatStudyTime(totalMinutes)} studied across ${days.length} recorded days · ${achievedGoals}/${trackedGoals.length} tracked daily goals reached · ${state.mocks.length} mock tests saved`;
+
+  studyBody.replaceChildren();
+  if (!days.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 7;
+    cell.textContent = "No study days recorded yet.";
+    row.append(cell);
+    studyBody.append(row);
+  }
+  for (const [date, rawDay] of days) {
+    const day = normalizeDay(rawDay);
+    const row = document.createElement("tr");
+    const dateCell = document.createElement("th");
+    dateCell.scope = "row";
+    dateCell.textContent = formatHistoryDate(date);
+    row.append(dateCell);
+    for (const subject of SUBJECTS) {
+      const cell = document.createElement("td");
+      cell.textContent = `${(day.subjects[subject] / 60).toFixed(1)}h`;
+      row.append(cell);
+    }
+    const studied = document.createElement("td");
+    studied.textContent = formatStudyTime(day.total);
+    const target = document.createElement("td");
+    target.textContent = Number.isFinite(day.goalMinutes) ? formatStudyTime(day.goalMinutes) : "Not recorded";
+    const result = document.createElement("td");
+    result.textContent = Number.isFinite(day.goalMinutes)
+      ? day.total >= day.goalMinutes ? "Reached" : "Not reached"
+      : "—";
+    if (result.textContent === "Reached") result.className = "goal-met";
+    row.append(studied, target, result);
+    studyBody.append(row);
+  }
+
+  mockBody.replaceChildren();
+  const mocks = [...state.mocks].sort((a, b) => b.date.localeCompare(a.date));
+  if (!mocks.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 5;
+    cell.textContent = "No mock tests recorded yet.";
+    row.append(cell);
+    mockBody.append(row);
+  }
+  for (const mock of mocks) {
+    const row = document.createElement("tr");
+    const date = document.createElement("th");
+    date.scope = "row";
+    date.textContent = formatHistoryDate(mock.date);
+    const score = document.createElement("td");
+    score.textContent = `${mock.score} / ${mock.total}`;
+    const percent = document.createElement("td");
+    percent.textContent = `${Math.round((mock.score / mock.total) * 100)}%`;
+    const counts = document.createElement("td");
+    counts.textContent = Number.isInteger(mock.correct) && Number.isInteger(mock.incorrect)
+      ? `${mock.correct} / ${mock.incorrect}`
+      : "Not recorded";
+    const reflection = document.createElement("td");
+    reflection.textContent = mock.note || "—";
+    row.append(date, score, percent, counts, reflection);
+    mockBody.append(row);
   }
 }
 
@@ -1636,7 +1743,14 @@ function bindEvents() {
   document.getElementById("collaboration-close").addEventListener("click", () => {
     document.getElementById("collaboration-modal").hidden = true;
   });
-  for (const modalId of ["room-stats-modal", "collaboration-modal"]) {
+  document.getElementById("open-all-history").addEventListener("click", () => {
+    renderAllTimeHistory();
+    document.getElementById("history-modal").hidden = false;
+  });
+  document.getElementById("history-close").addEventListener("click", () => {
+    document.getElementById("history-modal").hidden = true;
+  });
+  for (const modalId of ["room-stats-modal", "collaboration-modal", "history-modal"]) {
     document.getElementById(modalId).addEventListener("click", (event) => {
       if (event.target === event.currentTarget) event.currentTarget.hidden = true;
     });
@@ -1774,7 +1888,7 @@ function bindEvents() {
   document.getElementById("timer-reset").addEventListener("click", discardTimer);
   document.getElementById("clear-today").addEventListener("click", () => {
     if (!window.confirm("Clear today's study minutes? Your checklist and timer will stay as they are.")) return;
-    state.logs[todayKey()] = blankDay();
+    state.logs[todayKey()] = blankDay(state.dailyGoalMinutes);
     saveState();
     renderStats();
     publishRoomState();
@@ -1787,6 +1901,7 @@ function bindEvents() {
       return;
     }
     state.dailyGoalMinutes = Math.round(value * 2) * 30;
+    getTodayLog().goalMinutes = state.dailyGoalMinutes;
     saveState();
     renderStats();
   });
@@ -1830,9 +1945,9 @@ function bindEvents() {
       incorrect,
       note: document.getElementById("mock-note").value.trim().slice(0, 140)
     });
-    state.mocks = state.mocks.slice(0, MAX_MOCKS);
     saveState();
     renderMockList();
+    renderAllTimeHistory();
     publishRoomState();
     event.target.reset();
     document.getElementById("mock-date").value = todayKey();
@@ -1932,6 +2047,7 @@ if (window.FIREBASE_CONFIG?.apiKey && !window.FIREBASE_CONFIG.apiKey.includes("Y
   ensureFirebase().catch((error) => console.warn("Firebase preconnection failed; it will retry when you create or join a room.", error));
 }
 setInterval(() => {
+  refreshForCalendarDay();
   updateCountdown();
   if (state.timer.startedAt) renderTimer();
 }, 1000);

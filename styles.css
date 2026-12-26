@@ -94,6 +94,11 @@
 .modal-backdrop[hidden] { display: none; }
 .modal-card { width: min(760px, 100%); max-height: min(85vh, 900px); overflow: auto; padding: 17px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 20px 70px rgb(0 0 0 / 45%); }
 .collaboration-card { width: min(680px, 100%); }
+.history-modal-card { width: min(1120px, 100%); }
+.history-modal-card h3 { margin: 18px 0 8px; font-size: 0.95rem; }
+.history-summary { padding: 11px 13px; border: 1px solid rgb(75 231 255 / 30%); border-radius: 9px; background: linear-gradient(100deg, rgb(75 231 255 / 8%), rgb(189 140 255 / 7%)); font-weight: 650; }
+.history-table-scroll { max-height: 38vh; }
+.history-table { min-width: 720px; }
 .collaboration-tabs { margin-bottom: 12px; }
 .collaboration-tabs .active { border-color: var(--green); color: var(--green); }
 .collaboration-form { display: grid; gap: 7px; margin: 10px 0; }
@@ -339,6 +344,13 @@ h2 {
   margin-top: 2px;
   color: var(--text);
   font-size: 1.05rem;
+}
+
+.metric small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.7rem;
 }
 
 .timer-display {

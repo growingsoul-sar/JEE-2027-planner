@@ -55,11 +55,12 @@
 
     <section class="grid-2" aria-label="Progress and study timer">
       <article class="card">
-        <div class="card-head">
+        <div class="card-head wrap">
           <div>
             <p class="eyebrow">CHECKLIST</p>
             <h2>Syllabus progress</h2>
           </div>
+          <span class="pill" id="overall-count">0 / 92 items</span>
           <span class="pill" id="overall-pct">0%</span>
         </div>
         <div class="bar" role="progressbar" aria-label="Overall syllabus progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="overall-progress">
@@ -137,7 +138,10 @@
             <p class="eyebrow">BUILD A ROUTINE</p>
             <h2>Last 7 days</h2>
           </div>
-          <span class="muted" id="weekly-total"></span>
+          <div class="row wrap">
+            <span class="muted" id="weekly-total"></span>
+            <button type="button" class="btn ghost" id="open-all-history">All-time history</button>
+          </div>
         </div>
         <div class="week-chart" id="week-chart" role="img" aria-label="Study time by subject over the last seven days"></div>
         <div class="subject-legend"><span>Physics</span><span>Chemistry</span><span>Maths</span></div>
@@ -236,6 +240,31 @@
       <p class="hint">Your personal study stats and account status. Only your own progress is shown here.</p>
       <div id="developer-stats" class="developer-stats"></div>
     </details>
+
+    <div class="modal-backdrop" id="history-modal" role="dialog" aria-modal="true" aria-labelledby="history-title" hidden>
+      <section class="modal-card history-modal-card">
+        <div class="card-head">
+          <h2 id="history-title">All-time study & mock history</h2>
+          <button type="button" class="btn ghost modal-close" id="history-close" aria-label="Close all-time history">Close</button>
+        </div>
+        <div id="history-summary" class="history-summary"></div>
+        <h3>Day-by-day study</h3>
+        <p class="hint">Daily goal targets are recorded from now on. Older entries show “Not recorded” if that version did not save a daily target.</p>
+        <div class="table-scroll history-table-scroll">
+          <table class="week-table history-table">
+            <thead><tr><th>Date</th><th>Physics</th><th>Chemistry</th><th>Maths</th><th>Total studied</th><th>Daily goal</th><th>Goal status</th></tr></thead>
+            <tbody id="all-study-history"></tbody>
+          </table>
+        </div>
+        <h3>All mock tests</h3>
+        <div class="table-scroll history-table-scroll">
+          <table class="week-table history-table">
+            <thead><tr><th>Date</th><th>Score</th><th>Percentage</th><th>Correct / wrong</th><th>Reflection</th></tr></thead>
+            <tbody id="all-mock-history"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
 
     <div class="modal-backdrop" id="room-stats-modal" role="dialog" aria-modal="true" aria-labelledby="room-stats-title" hidden>
       <section class="modal-card">
