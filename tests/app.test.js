@@ -122,6 +122,17 @@ function createPlanner({ firebase, storageData } = {}) {
   };
 }
 
+function clickEditChapter(planner, id) {
+  const button = { dataset: { editId: id } };
+  planner.getElement("checklist-container").fire("click", {
+    target: {
+      closest(selector) {
+        return selector === "button[data-edit-id]" ? button : null;
+      }
+    }
+  });
+}
+
 function createFirestoreBackend() {
   const documents = new Map();
   const listeners = new Set();
@@ -323,6 +334,37 @@ test("checklist totals and subject counts follow added and removed chapters", as
   assert.equal(planner.getElement("subject-metrics").children[0].children[1].textContent, "0 / 34");
 });
 
+test("built-in chapters can be edited with optional checklist tasks saved to the account", () => {
+  const planner = createPlanner();
+  clickEditChapter(planner, "p1-1");
+  assert.equal(planner.getElement("chapter-editor-modal").hidden, false);
+  planner.getElement("chapter-editor-name").value = "Electricity practice";
+  planner.getElement("chapter-editor-subject").value = "Chemistry";
+  planner.getElement("chapter-editor-tier").value = "2";
+  planner.getElement("chapter-editor-rev-label").value = "Revision";
+  planner.getElement("chapter-editor-pyq-label").value = "Past papers";
+  planner.getElement("chapter-editor-note").value = "Focus on circuits";
+  planner.getElement("chapter-editor-tasks").value = "Module questions\nFormula review";
+  planner.getElement("chapter-editor-form").fire("submit");
+
+  assert.equal(planner.evaluate('getChapters().find((chapter) => chapter.id === "p1-1").name'), "Electricity practice");
+  assert.equal(planner.evaluate('getChapters().find((chapter) => chapter.id === "p1-1").subject'), "Chemistry");
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 94 items");
+  const taskId = planner.evaluate('state.chapterOverrides["p1-1"].tasks[0].id');
+  const taskCheckbox = new FakeInput();
+  taskCheckbox.type = "checkbox";
+  taskCheckbox.dataset = { id: "p1-1", field: "task", taskId };
+  taskCheckbox.checked = true;
+  planner.getElement("checklist-container").fire("change", { target: taskCheckbox });
+  assert.equal(planner.getElement("overall-count").textContent, "1 / 94 items");
+
+  const restored = createPlanner({
+    storageData: { jee2027_tracker_v2: planner.storage.get("jee2027_tracker_v2") }
+  });
+  assert.equal(restored.evaluate('state.progress["p1-1"].tasks["' + taskId + '"]'), true);
+  assert.equal(restored.evaluate('state.chapterOverrides["p1-1"].revLabel'), "Revision");
+});
+
 test("all-time history keeps every study day and mock across state reloads", () => {
   const planner = createPlanner();
   planner.evaluate(`for (let index = 0; index < 60; index++) {
@@ -341,6 +383,9 @@ test("all-time history keeps every study day and mock across state reloads", () 
   const savedDayCount = planner.evaluate("Object.keys(state.logs).length");
   assert.equal(planner.getElement("all-study-history").children.length, savedDayCount);
   assert.equal(planner.getElement("all-mock-history").children.length, 60);
+  planner.getElement("history-modal").hidden = true;
+  planner.getElement("open-all-history").fire("click");
+  assert.equal(planner.getElement("history-modal").hidden, false);
   const restored = createPlanner({
     storageData: { jee2027_tracker_v2: planner.storage.get("jee2027_tracker_v2") }
   });
@@ -431,6 +476,16 @@ test("Google account migration restores progress on another device without leaki
 test("one friend creates a Firestore room and checklist changes sync to the other", async () => {
   const backend = createFirestoreBackend();
   const owner = createPlanner({ firebase: backend.createFirebaseSdk("owner-uid") });
+  owner.evaluate(`state.chapterOverrides["p1-1"] = {
+    id: "p1-1",
+    subject: "Physics",
+    tier: 1,
+    name: "Seeded room chapter",
+    note: "Shared setup",
+    revLabel: "Rev",
+    pyqLabel: "PYQ",
+    tasks: []
+  }; saveState()`);
   owner.getElement("create-room").fire("click");
   await new Promise((resolve) => setTimeout(resolve, 250));
   const roomCode = owner.evaluate("activeRoom");
@@ -444,6 +499,23 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
   assert.equal(backend.documents.get(`studyRooms/${roomCode}`).memberUids.length, 2);
   assert.ok(friend.evaluate("roomMembers['owner-uid']"));
   assert.ok(owner.evaluate("roomMembers['friend-uid']"));
+  assert.equal(
+    friend.evaluate('getChapters().find((chapter) => chapter.id === "p1-1").name'),
+    "Seeded room chapter"
+  );
+
+  clickEditChapter(owner, "p1-1");
+  owner.getElement("chapter-editor-name").value = "Electricity — shared edit";
+  owner.getElement("chapter-editor-tier").value = "2";
+  owner.getElement("chapter-editor-tasks").value = "Module questions";
+  owner.getElement("chapter-editor-form").fire("submit");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(
+    friend.evaluate('getChapters().find((chapter) => chapter.id === "p1-1").name'),
+    "Electricity — shared edit"
+  );
+  const sharedTaskId = owner.evaluate('state.chapterOverrides["p1-1"].tasks[0].id');
+  assert.equal(friend.evaluate('getChapters().find((chapter) => chapter.id === "p1-1").tasks[0].id'), sharedTaskId);
 
   owner.getElement("chapter-name").value = "Custom vectors practice";
   owner.getElement("chapter-subject").value = "Physics";
@@ -454,6 +526,14 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
   const customChapterId = owner.evaluate("state.customChapters[0].id");
   assert.equal(friend.evaluate("state.customChapters[0].name"), "Custom vectors practice");
 
+  clickEditChapter(owner, customChapterId);
+  owner.getElement("chapter-editor-note").value = "Updated shared note";
+  owner.getElement("chapter-editor-tasks").value = "Module questions";
+  owner.getElement("chapter-editor-form").fire("submit");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(friend.evaluate("state.customChapters[0].note"), "Updated shared note");
+  assert.equal(friend.evaluate("state.customChapters[0].tasks[0].label"), "Module questions");
+
   await owner.evaluate(`removeChapter("${customChapterId}")`);
   assert.equal(friend.evaluate("state.customChapters.length"), 0);
 
@@ -462,9 +542,16 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
   checkbox.dataset = { id: "p1-1", field: "rev" };
   checkbox.checked = true;
   owner.getElement("checklist-container").fire("change", { target: checkbox });
+  const taskCheckbox = new FakeInput();
+  taskCheckbox.type = "checkbox";
+  taskCheckbox.dataset = { id: "p1-1", field: "task", taskId: sharedTaskId };
+  taskCheckbox.checked = true;
+  owner.getElement("checklist-container").fire("change", { target: taskCheckbox });
   await new Promise((resolve) => setTimeout(resolve, 220));
   const friendView = friend.evaluate("roomMembers['owner-uid'].chapterProgress.find(chapter => chapter.id === 'p1-1')");
   assert.equal(friendView.rev, true);
+  assert.equal(friendView.tasksDone[sharedTaskId], true);
+  assert.equal(friend.evaluate(`state.progress["p1-1"]?.tasks?.["${sharedTaskId}"]`), undefined);
 
   await owner.evaluate(`sendRoomPost("note", "Review vectors together")`);
   await owner.evaluate(`sendRoomPost("chat", "Ready for the study session?")`);

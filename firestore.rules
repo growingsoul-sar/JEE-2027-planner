@@ -128,7 +128,9 @@ service cloud.firestore {
         allow get, list: if roomMember();
         allow create, update: if roomMember()
           && request.resource.data.keys().hasAll(['id', 'subject', 'tier', 'name', 'note'])
-          && request.resource.data.keys().hasOnly(['id', 'subject', 'tier', 'name', 'note'])
+          && request.resource.data.keys().hasOnly([
+            'id', 'subject', 'tier', 'name', 'note', 'revLabel', 'pyqLabel', 'tasks'
+          ])
           && request.resource.data.id == chapterId
           && request.resource.data.subject in ['Physics', 'Chemistry', 'Maths']
           && request.resource.data.tier in [1, 2, 3]
@@ -136,7 +138,24 @@ service cloud.firestore {
           && request.resource.data.name.size() > 0
           && request.resource.data.name.size() <= 80
           && request.resource.data.note is string
-          && request.resource.data.note.size() <= 120;
+          && request.resource.data.note.size() <= 500
+          && (!('revLabel' in request.resource.data)
+            || (
+              request.resource.data.revLabel is string
+              && request.resource.data.revLabel.size() > 0
+              && request.resource.data.revLabel.size() <= 32
+            ))
+          && (!('pyqLabel' in request.resource.data)
+            || (
+              request.resource.data.pyqLabel is string
+              && request.resource.data.pyqLabel.size() > 0
+              && request.resource.data.pyqLabel.size() <= 32
+            ))
+          && (!('tasks' in request.resource.data)
+            || (
+              request.resource.data.tasks is list
+              && request.resource.data.tasks.size() <= 8
+            ));
         allow delete: if roomMember();
       }
 

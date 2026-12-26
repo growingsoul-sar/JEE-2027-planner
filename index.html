@@ -7,7 +7,7 @@
   <meta name="description" content="A calm, shared JEE 2027 study planner for you and your study partner." />
   <title>JEE 2027 Study Planner</title>
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" href="icon.svg?v=3" type="image/svg+xml" sizes="any" />
+  <link rel="icon" href="icon.svg?v=4" type="image/svg+xml" sizes="any" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -42,7 +42,7 @@
     </section>
 
     <section class="card guidance" aria-labelledby="guidance-title">
-      <div class="card-head">
+      <div class="card-head wrap">
         <div>
           <p class="eyebrow">YOUR NEXT STEP</p>
           <h2 id="guidance-title">A plan you can actually follow</h2>
@@ -133,14 +133,14 @@
 
     <section class="grid-2" aria-label="Study history and mock tests">
       <article class="card">
-        <div class="card-head">
+        <div class="card-head wrap">
           <div>
             <p class="eyebrow">BUILD A ROUTINE</p>
             <h2>Last 7 days</h2>
           </div>
           <div class="row wrap">
             <span class="muted" id="weekly-total"></span>
-            <button type="button" class="btn ghost" id="open-all-history">All-time history</button>
+            <button type="button" class="btn primary history-open-button" id="open-all-history" aria-haspopup="dialog">View all-time history</button>
           </div>
         </div>
         <div class="week-chart" id="week-chart" role="img" aria-label="Study time by subject over the last seven days"></div>
@@ -200,7 +200,7 @@
           <button type="button" class="btn ghost" id="reset-all">Reset my data</button>
         </div>
       </div>
-      <p class="hint">Use Rev for a completed revision and PYQ when you have practised previous-year questions; record attempts beside each chapter. Completing Rev schedules a reminder in 7 days. Added chapters are shared with your room; hiding built-in chapters affects only your checklist. Tiers are a planning aid, not an official ranking.</p>
+      <p class="hint">Edit any chapter's name, subject, tier, checklist labels, and notes. Add optional checklist items such as module questions; edits made in a shared room sync to both members. Completing the revision item schedules a reminder in 7 days. Hiding built-in chapters affects only your checklist. Tiers are a planning aid, not an official ranking.</p>
       <details class="chapter-manager">
         <summary>Add a chapter</summary>
         <form id="chapter-form" class="chapter-form">
@@ -222,7 +222,7 @@
             <input id="chapter-name" type="text" maxlength="80" required placeholder="e.g. Mathematical Reasoning" />
           </label>
           <label class="chapter-form-note">Short note (optional)
-            <input id="chapter-note" type="text" maxlength="120" placeholder="Topics or reminders" />
+            <input id="chapter-note" type="text" maxlength="500" placeholder="Topics or reminders" />
           </label>
           <button type="submit" class="btn primary">Add chapter</button>
         </form>
@@ -234,6 +234,52 @@
       </details>
       <div id="checklist-container" class="checklist"></div>
     </section>
+
+    <div class="modal-backdrop" id="chapter-editor-modal" role="dialog" aria-modal="true" aria-labelledby="chapter-editor-title" hidden>
+      <section class="modal-card chapter-editor-card">
+        <div class="card-head wrap">
+          <h2 id="chapter-editor-title">Edit chapter</h2>
+          <button type="button" class="btn ghost modal-close" id="chapter-editor-close" aria-label="Close chapter editor">Close</button>
+        </div>
+        <form id="chapter-editor-form" class="chapter-editor-form">
+          <input id="chapter-editor-id" type="hidden" />
+          <label>Chapter name
+            <input id="chapter-editor-name" type="text" maxlength="80" required />
+          </label>
+          <label>Subject
+            <select id="chapter-editor-subject" required>
+              <option value="Physics">Physics</option>
+              <option value="Chemistry">Chemistry</option>
+              <option value="Maths">Maths</option>
+            </select>
+          </label>
+          <label>Tier
+            <select id="chapter-editor-tier" required>
+              <option value="1">Tier 1</option>
+              <option value="2">Tier 2</option>
+              <option value="3">Tier 3</option>
+            </select>
+          </label>
+          <label>Revision checklist label
+            <input id="chapter-editor-rev-label" type="text" maxlength="32" required />
+          </label>
+          <label>PYQ checklist label
+            <input id="chapter-editor-pyq-label" type="text" maxlength="32" required />
+          </label>
+          <label class="chapter-editor-wide">Short notes
+            <textarea id="chapter-editor-note" maxlength="500" rows="3"></textarea>
+          </label>
+          <label class="chapter-editor-wide">Optional checklist items (one per line, e.g. Module questions)
+            <textarea id="chapter-editor-tasks" maxlength="600" rows="4" placeholder="Module questions"></textarea>
+          </label>
+          <p class="hint chapter-editor-wide">Optional items count toward your checklist and completion percentage. In a shared room, the chapter setup syncs to both people while each person's checkmarks stay personal.</p>
+          <div class="row wrap chapter-editor-wide">
+            <button type="submit" class="btn primary">Save chapter</button>
+            <span id="chapter-editor-status" class="hint" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+      </section>
+    </div>
 
     <details class="card developer-panel">
       <summary>Your insights</summary>

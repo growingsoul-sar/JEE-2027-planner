@@ -63,6 +63,7 @@ let firestore = null;
 let firebaseUser = null;
 let firebaseReadyPromise = null;
 let activeRoom = null;
+let roomChapterOverrides = {};
 let roomMembers = {};
 let roomListeners = [];
 let publishTimeout = null;
@@ -116,6 +117,7 @@ function defaultState() {
     progress: {},
     reviewDue: {},
     customChapters: [],
+    chapterOverrides: {},
     hiddenChapterIds: [],
     logs: { [todayKey()]: blankDay(DEFAULT_GOAL_MINUTES) },
     dailyGoalMinutes: DEFAULT_GOAL_MINUTES,
@@ -139,21 +141,62 @@ function normalizeCustomChapters(raw) {
         || typeof chapter.name !== "string"
         || !chapter.name.trim()) continue;
     ids.add(chapter.id);
-    chapters.push({
-      id: chapter.id,
-      subject: chapter.subject,
-      tier: Number(chapter.tier),
-      name: chapter.name.trim().slice(0, 80),
-      note: typeof chapter.note === "string" ? chapter.note.trim().slice(0, 120) : ""
-    });
+    chapters.push(normalizeChapterDefinition(chapter));
     if (chapters.length >= 100) break;
   }
   return chapters;
 }
 
+function normalizeChapterTasks(raw) {
+  if (!Array.isArray(raw)) return [];
+  const ids = new Set();
+  const tasks = [];
+  for (const task of raw.slice(0, 8)) {
+    if (!task || typeof task.id !== "string" || !/^task-[A-Za-z0-9-]{8,64}$/.test(task.id)
+        || ids.has(task.id) || typeof task.label !== "string" || !task.label.trim()) continue;
+    ids.add(task.id);
+    tasks.push({ id: task.id, label: task.label.trim().slice(0, 60) });
+  }
+  return tasks;
+}
+
+function normalizeChapterDefinition(chapter, defaults = {}) {
+  const note = typeof chapter.note === "string" ? chapter.note.trim().slice(0, 500) : "";
+  const label = (value, fallback) => (
+    typeof value === "string" && value.trim() ? value.trim().slice(0, 32) : fallback
+  );
+  return {
+    id: chapter.id,
+    subject: chapter.subject || defaults.subject,
+    tier: Number(chapter.tier ?? defaults.tier),
+    name: chapter.name.trim().slice(0, 80),
+    note,
+    revLabel: label(chapter.revLabel, defaults.revLabel || "Rev"),
+    pyqLabel: label(chapter.pyqLabel, defaults.pyqLabel || "PYQ"),
+    tasks: normalizeChapterTasks(chapter.tasks)
+  };
+}
+
+function normalizeChapterOverrides(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const overrides = {};
+  for (const [id, value] of Object.entries(raw)) {
+    const base = CHAPTERS.find((chapter) => chapter.id === id);
+    if (!base || !value || typeof value !== "object") continue;
+    if (!SUBJECTS.includes(value.subject) || ![1, 2, 3].includes(Number(value.tier))
+        || typeof value.name !== "string" || !value.name.trim()) continue;
+    overrides[id] = normalizeChapterDefinition({ ...base, ...value, id }, base);
+  }
+  return overrides;
+}
+
 function getChapters() {
   const hidden = new Set(state.hiddenChapterIds);
-  return CHAPTERS.filter((chapter) => !hidden.has(chapter.id)).concat(state.customChapters);
+  const overrides = activeRoom ? roomChapterOverrides : state.chapterOverrides;
+  return CHAPTERS
+    .filter((chapter) => !hidden.has(chapter.id))
+    .map((chapter) => ({ ...chapter, ...(overrides[chapter.id] || {}) }))
+    .concat(state.customChapters);
 }
 
 function hasChapterId(id) {
@@ -191,16 +234,29 @@ function normalizeState(raw) {
     : DEFAULT_GOAL_MINUTES;
 
   const customChapters = normalizeCustomChapters(raw.customChapters);
+  const chapterOverrides = normalizeChapterOverrides(raw.chapterOverrides);
   const allowedChapterIds = new Set([...CHAPTER_IDS, ...customChapters.map((chapter) => chapter.id)]);
+  const chapterDefinitions = new Map([
+    ...CHAPTERS.map((chapter) => [chapter.id, { ...chapter, ...(chapterOverrides[chapter.id] || {}) }]),
+    ...customChapters.map((chapter) => [chapter.id, chapter])
+  ]);
   const progress = {};
   if (raw.progress && typeof raw.progress === "object") {
     for (const [id, value] of Object.entries(raw.progress)) {
       if (!allowedChapterIds.has(id) || !value || typeof value !== "object") continue;
       const pyqCount = Number(value.pyqCount);
+      const taskIds = new Set((chapterDefinitions.get(id)?.tasks || []).map((task) => task.id));
+      const tasks = {};
+      if (value.tasks && typeof value.tasks === "object") {
+        for (const [taskId, complete] of Object.entries(value.tasks)) {
+          if (taskIds.has(taskId) && complete === true) tasks[taskId] = true;
+        }
+      }
       progress[id] = {
         rev: value.rev === true,
         pyq: value.pyq === true,
-        pyqCount: Number.isInteger(pyqCount) && pyqCount >= 0 ? Math.min(pyqCount, 10000) : 0
+        pyqCount: Number.isInteger(pyqCount) && pyqCount >= 0 ? Math.min(pyqCount, 10000) : 0,
+        tasks
       };
     }
   }
@@ -252,6 +308,7 @@ function normalizeState(raw) {
     progress,
     reviewDue,
     customChapters,
+    chapterOverrides,
     hiddenChapterIds,
     logs,
     dailyGoalMinutes,
@@ -388,11 +445,20 @@ function getElapsedMs() {
 
 function getChecklistCounts(chapters = getChapters(), progress = state.progress) {
   let done = 0;
+  let total = 0;
   for (const chapter of chapters) {
     const item = progress[chapter.id] || {};
+    const tasks = chapter.tasks || [];
     done += Number(Boolean(item.rev)) + Number(Boolean(item.pyq));
+    done += tasks.reduce((count, task) => count + Number(item.tasks?.[task.id] === true), 0);
+    total += 2 + tasks.length;
   }
-  return { done, total: chapters.length * 2 };
+  return { done, total };
+}
+
+function isChapterComplete(chapter, progress = state.progress[chapter.id] || {}) {
+  return Boolean(progress.rev && progress.pyq)
+    && (chapter.tasks || []).every((task) => progress.tasks?.[task.id] === true);
 }
 
 function calcPct(progress = state.progress) {
@@ -402,10 +468,7 @@ function calcPct(progress = state.progress) {
 
 function completedTierOne(progress = state.progress) {
   const chapters = getChapters().filter((chapter) => chapter.tier === 1);
-  const complete = chapters.filter((chapter) => {
-    const item = progress[chapter.id] || {};
-    return item.rev && item.pyq;
-  }).length;
+  const complete = chapters.filter((chapter) => isChapterComplete(chapter, progress[chapter.id])).length;
   return `${complete}/${chapters.length}`;
 }
 
@@ -480,7 +543,7 @@ function renderGuidance() {
   const next = SUBJECTS.map((subject) => chapters.find((chapter) => (
     chapter.subject === subject
     && chapter.tier === 1
-    && !(state.progress[chapter.id]?.rev && state.progress[chapter.id]?.pyq)
+    && !isChapterComplete(chapter)
   ))).find(Boolean);
   const activeIds = new Set(chapters.map((chapter) => chapter.id));
   const dueCount = Object.entries(state.reviewDue).filter(([id, date]) => activeIds.has(id) && date <= todayKey()).length;
@@ -651,8 +714,7 @@ function renderDeveloperStats() {
   if (!container) return;
   container.replaceChildren();
   const completed = getChapters().filter((chapter) => {
-    const progress = state.progress[chapter.id] || {};
-    return progress.rev && progress.pyq;
+    return isChapterComplete(chapter);
   }).length;
   const totalMinutes = Object.values(state.logs).reduce((total, day) => total + normalizeDay(day).total, 0);
   const entries = [
@@ -715,7 +777,14 @@ function renderChecklist() {
   const filtered = allChapters.filter((chapter) => {
     if (subjectFilter !== "ALL" && chapter.subject !== subjectFilter) return false;
     if (tierFilter !== "ALL" && String(chapter.tier) !== tierFilter) return false;
-    return !query || chapter.name.toLowerCase().includes(query) || chapter.note.toLowerCase().includes(query);
+    const searchText = [
+      chapter.name,
+      chapter.note,
+      chapter.revLabel,
+      chapter.pyqLabel,
+      ...(chapter.tasks || []).map((task) => task.label)
+    ].join(" ").toLowerCase();
+    return !query || searchText.includes(query);
   });
 
   container.replaceChildren();
@@ -731,7 +800,7 @@ function renderChecklist() {
       for (const chapter of chapters) {
         const progress = state.progress[chapter.id] || {};
         const row = document.createElement("div");
-        const completed = progress.rev && progress.pyq;
+        const completed = isChapterComplete(chapter, progress);
         row.className = `chapter-row subject-${chapter.subject.toLowerCase()} tier-${chapter.tier}${completed ? " completed" : ""}`;
         const details = document.createElement("div");
         details.className = "chapter-row-main";
@@ -759,7 +828,7 @@ function renderChecklist() {
         }
         const checks = document.createElement("div");
         checks.className = "checks";
-        for (const [field, labelText] of [["rev", "Rev"], ["pyq", "PYQ"]]) {
+        for (const [field, labelText] of [["rev", chapter.revLabel || "Rev"], ["pyq", chapter.pyqLabel || "PYQ"]]) {
           const label = document.createElement("label");
           const input = document.createElement("input");
           input.type = "checkbox";
@@ -767,6 +836,17 @@ function renderChecklist() {
           input.dataset.field = field;
           input.checked = progress[field] === true;
           label.append(input, document.createTextNode(labelText));
+          checks.append(label);
+        }
+        for (const task of chapter.tasks || []) {
+          const label = document.createElement("label");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.dataset.id = chapter.id;
+          input.dataset.field = "task";
+          input.dataset.taskId = task.id;
+          input.checked = progress.tasks?.[task.id] === true;
+          label.append(input, document.createTextNode(task.label));
           checks.append(label);
         }
         const pyqCount = document.createElement("label");
@@ -787,6 +867,13 @@ function renderChecklist() {
         const actions = document.createElement("div");
         actions.className = "chapter-actions";
         actions.append(checks);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "chapter-edit ghost";
+        edit.dataset.editId = chapter.id;
+        edit.textContent = "Edit";
+        edit.setAttribute("aria-label", `Edit ${chapter.name}`);
+        actions.append(edit);
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "chapter-remove ghost";
@@ -814,10 +901,12 @@ function renderChecklist() {
   const hiddenList = document.getElementById("hidden-chapter-list");
   hiddenList.replaceChildren();
   for (const chapter of hidden) {
+    const overrides = activeRoom ? roomChapterOverrides : state.chapterOverrides;
+    const definition = { ...chapter, ...(overrides[chapter.id] || {}) };
     const item = document.createElement("div");
     item.className = "hidden-chapter-item";
     const name = document.createElement("span");
-    name.textContent = `${chapter.subject} · ${chapter.name}`;
+    name.textContent = `${definition.subject} · ${definition.name}`;
     const restore = document.createElement("button");
     restore.type = "button";
     restore.className = "btn ghost";
@@ -837,6 +926,7 @@ function roomStatus(message, isError = false) {
 function cleanRoomListeners() {
   for (const unsubscribe of roomListeners) unsubscribe();
   roomListeners = [];
+  roomChapterOverrides = {};
   if (publishTimeout) clearTimeout(publishTimeout);
   publishTimeout = null;
   if (heartbeatTimer) clearInterval(heartbeatTimer);
@@ -999,11 +1089,8 @@ function memberSnapshot() {
   } : null;
   const subjectProgress = Object.fromEntries(SUBJECTS.map((subject) => {
     const chapters = getChapters().filter((chapter) => chapter.subject === subject);
-    const completed = chapters.reduce((count, chapter) => {
-      const item = state.progress[chapter.id] || {};
-      return count + Number(Boolean(item.rev)) + Number(Boolean(item.pyq));
-    }, 0);
-    return [subject, chapters.length ? Math.round((completed / (chapters.length * 2)) * 100) : 0];
+    const { done, total } = getChecklistCounts(chapters);
+    return [subject, total ? Math.round((done / total) * 100) : 0];
   }));
   return {
     name: state.name || "Study partner",
@@ -1019,7 +1106,11 @@ function memberSnapshot() {
       ...chapter,
       rev: state.progress[chapter.id]?.rev === true,
       pyq: state.progress[chapter.id]?.pyq === true,
-      pyqCount: Number(state.progress[chapter.id]?.pyqCount) || 0
+      pyqCount: Number(state.progress[chapter.id]?.pyqCount) || 0,
+      tasksDone: Object.fromEntries((chapter.tasks || []).map((task) => [
+        task.id,
+        state.progress[chapter.id]?.tasks?.[task.id] === true
+      ]))
     }))
   };
 }
@@ -1121,8 +1212,10 @@ function renderFriendRoom() {
         if (!chapter || typeof chapter.name !== "string") continue;
         const item = document.createElement("li");
         const statuses = [
-          chapter.rev ? "Rev" : "",
-          chapter.pyq ? "PYQ complete" : "",
+          chapter.rev ? `${chapter.revLabel || "Rev"} complete` : "",
+          chapter.pyq ? `${chapter.pyqLabel || "PYQ"} complete` : "",
+          ...(chapter.tasks || []).filter((task) => chapter.tasksDone?.[task.id])
+            .map((task) => `${task.label} complete`),
           Number(chapter.pyqCount) > 0 ? `${Number(chapter.pyqCount)} PYQs` : ""
         ].filter(Boolean);
         item.textContent = `${chapter.subject}: ${chapter.name} — ${statuses.join(", ") || "Not started"}`;
@@ -1336,17 +1429,18 @@ async function clearPastWeekPolls() {
   }
 }
 
-async function seedRoomChapters(roomId, chapters) {
-  if (!chapters.length) return;
+async function seedRoomChapters(roomId, chapters, overrides = {}) {
+  const definitions = [...chapters, ...Object.values(overrides)];
+  if (!definitions.length) return;
   const collection = roomDocument(roomId).collection("chapters");
   const existing = await collection.get();
   const existingIds = new Set(existing.docs.map((chapter) => chapter.id));
-  await Promise.all(chapters.filter((chapter) => !existingIds.has(chapter.id)).map((chapter) => (
+  await Promise.all(definitions.filter((chapter) => !existingIds.has(chapter.id)).map((chapter) => (
     collection.doc(chapter.id).set(chapter)
   )));
 }
 
-function attachRoomListeners(roomId, chapterSeeds = []) {
+function attachRoomListeners(roomId, chapterSeeds = [], overrideSeeds = {}) {
   cleanRoomListeners();
   activeRoom = roomId;
   state.roomId = roomId;
@@ -1380,7 +1474,14 @@ function attachRoomListeners(roomId, chapterSeeds = []) {
   }, (error) => roomStatus(`Member sync failed: ${error.message}`, true)));
 
   roomListeners.push(roomRef.collection("chapters").onSnapshot((snapshot) => {
-    state.customChapters = normalizeCustomChapters(snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })));
+    const definitions = snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
+    state.customChapters = normalizeCustomChapters(
+      definitions.filter((chapter) => !CHAPTER_IDS.has(chapter.id))
+    );
+    roomChapterOverrides = normalizeChapterOverrides(Object.fromEntries(
+      definitions.filter((chapter) => CHAPTER_IDS.has(chapter.id)).map((chapter) => [chapter.id, chapter])
+    ));
+    state.chapterOverrides = { ...state.chapterOverrides, ...roomChapterOverrides };
     saveState();
     renderChecklist();
     renderStats();
@@ -1403,7 +1504,7 @@ function attachRoomListeners(roomId, chapterSeeds = []) {
   renderCollaborationFeed();
   publishRoomState();
   heartbeatTimer = setInterval(publishRoomState, 30000);
-  seedRoomChapters(roomId, chapterSeeds)
+  seedRoomChapters(roomId, chapterSeeds, overrideSeeds)
     .catch((error) => roomStatus(`Room connected, but custom chapters could not sync: ${error.message}`, true));
 }
 
@@ -1451,6 +1552,7 @@ async function createRoom() {
   document.getElementById("create-room").disabled = true;
   document.getElementById("join-room").disabled = true;
   const chapterSeeds = [...state.customChapters];
+  const overrideSeeds = { ...state.chapterOverrides };
   try {
     await ensureSignedIn();
     let createdCode = "";
@@ -1470,7 +1572,7 @@ async function createRoom() {
       if (created) createdCode = code;
     }
     if (!createdCode) throw new Error("Could not reserve a room code. Please try again.");
-    attachRoomListeners(createdCode, chapterSeeds);
+    attachRoomListeners(createdCode, chapterSeeds, overrideSeeds);
     roomStatus("Room ready. Copy the invite link and send it to your friend.");
   } catch (error) {
     roomStatus(error.message || "Room creation failed.", true);
@@ -1500,10 +1602,13 @@ async function leaveRoom() {
   const leavingUser = firebaseUser;
   cleanRoomListeners();
   activeRoom = null;
+  roomChapterOverrides = {};
   roomMembers = {};
   state.roomId = "";
   saveState();
   updateRoomUrl("");
+  renderChecklist();
+  renderStats();
   renderFriendRoom();
   if (leavingRoom && leavingUser) {
     try {
@@ -1613,10 +1718,118 @@ function makeCustomChapterId() {
   return `custom-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
+function makeChapterTaskId() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return `task-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
 function chapterNotice(message, isError = false) {
   const notice = document.getElementById("chapter-status");
   notice.textContent = message;
   notice.classList.toggle("error", isError);
+}
+
+function openChapterEditor(id) {
+  const chapter = getChapters().find((item) => item.id === id);
+  if (!chapter) return;
+  document.getElementById("chapter-editor-id").value = id;
+  document.getElementById("chapter-editor-name").value = chapter.name;
+  document.getElementById("chapter-editor-subject").value = chapter.subject;
+  document.getElementById("chapter-editor-tier").value = String(chapter.tier);
+  document.getElementById("chapter-editor-rev-label").value = chapter.revLabel || "Rev";
+  document.getElementById("chapter-editor-pyq-label").value = chapter.pyqLabel || "PYQ";
+  document.getElementById("chapter-editor-note").value = chapter.note || "";
+  document.getElementById("chapter-editor-tasks").value = (chapter.tasks || [])
+    .map((task) => task.label).join("\n");
+  document.getElementById("chapter-editor-status").textContent = "";
+  document.getElementById("chapter-editor-modal").hidden = false;
+}
+
+function setChapterDefinition(chapter) {
+  if (CHAPTER_IDS.has(chapter.id)) {
+    state.chapterOverrides[chapter.id] = chapter;
+    if (activeRoom) roomChapterOverrides[chapter.id] = chapter;
+    return;
+  }
+  state.customChapters = state.customChapters.map((item) => item.id === chapter.id ? chapter : item);
+}
+
+async function saveChapterEdits(event) {
+  event.preventDefault();
+  const id = document.getElementById("chapter-editor-id").value;
+  const chapter = getChapters().find((item) => item.id === id);
+  if (!chapter) return;
+  const name = document.getElementById("chapter-editor-name").value.trim();
+  const subject = document.getElementById("chapter-editor-subject").value;
+  const tier = Number(document.getElementById("chapter-editor-tier").value);
+  const revLabel = document.getElementById("chapter-editor-rev-label").value.trim();
+  const pyqLabel = document.getElementById("chapter-editor-pyq-label").value.trim();
+  const note = document.getElementById("chapter-editor-note").value.trim();
+  const taskLabels = document.getElementById("chapter-editor-tasks").value
+    .split(/\r?\n/).map((label) => label.trim()).filter(Boolean);
+  const status = document.getElementById("chapter-editor-status");
+  if (!name || name.length > 80 || !SUBJECTS.includes(subject) || ![1, 2, 3].includes(tier)
+      || !revLabel || revLabel.length > 32 || !pyqLabel || pyqLabel.length > 32 || note.length > 500) {
+    status.textContent = "Check the chapter name, subject, tier, checklist labels, and note lengths.";
+    return;
+  }
+  if (taskLabels.length > 8 || taskLabels.some((label) => label.length > 60)
+      || new Set(taskLabels.map((label) => label.toLowerCase())).size !== taskLabels.length) {
+    status.textContent = "Add up to 8 unique checklist items, with each label under 60 characters.";
+    return;
+  }
+  if (getChapters().some((item) => item.id !== id
+      && item.subject === subject && item.name.toLowerCase() === name.toLowerCase())) {
+    status.textContent = "That chapter name is already used in this subject.";
+    return;
+  }
+
+  const priorTasks = chapter.tasks || [];
+  const usedTaskIds = new Set();
+  const tasks = taskLabels.map((label, index) => {
+    const exact = priorTasks.find((task) => (
+      !usedTaskIds.has(task.id) && task.label.toLowerCase() === label.toLowerCase()
+    ));
+    const positional = priorTasks[index];
+    const idForTask = exact?.id || (positional && !usedTaskIds.has(positional.id) ? positional.id : makeChapterTaskId());
+    usedTaskIds.add(idForTask);
+    return { id: idForTask, label };
+  });
+  const nextChapter = normalizeChapterDefinition({
+    ...chapter, name, subject, tier, note, revLabel, pyqLabel, tasks
+  });
+  const oldPersonal = CHAPTER_IDS.has(id) ? state.chapterOverrides[id] : chapter;
+  const oldRoom = roomChapterOverrides[id];
+  setChapterDefinition(nextChapter);
+  saveState();
+  renderChecklist();
+  renderStats();
+
+  if (activeRoom) {
+    try {
+      await roomDocument().collection("chapters").doc(id).set(nextChapter);
+      publishRoomState();
+    } catch (error) {
+      if (CHAPTER_IDS.has(id)) {
+        if (oldPersonal) state.chapterOverrides[id] = oldPersonal;
+        else delete state.chapterOverrides[id];
+        if (oldRoom) roomChapterOverrides[id] = oldRoom;
+        else delete roomChapterOverrides[id];
+      } else {
+        state.customChapters = state.customChapters.map((item) => item.id === id ? chapter : item);
+      }
+      saveState();
+      renderChecklist();
+      renderStats();
+      status.textContent = `Could not sync chapter changes to the room: ${error.message}`;
+      return;
+    }
+  }
+  document.getElementById("chapter-editor-modal").hidden = true;
+  chapterNotice(activeRoom
+    ? "Chapter changes saved and shared with your study partner."
+    : "Chapter changes saved to your account.");
 }
 
 async function removeChapter(id) {
@@ -1672,7 +1885,16 @@ async function addChapter(event) {
     chapterNotice("That chapter is already in this subject's plan.", true);
     return;
   }
-  const chapter = { id: makeCustomChapterId(), subject, tier, name, note: note.slice(0, 120) };
+  const chapter = {
+    id: makeCustomChapterId(),
+    subject,
+    tier,
+    name,
+    note: note.slice(0, 500),
+    revLabel: "Rev",
+    pyqLabel: "PYQ",
+    tasks: []
+  };
   state.customChapters.push(chapter);
   saveState();
   renderChecklist();
@@ -1750,7 +1972,7 @@ function bindEvents() {
   document.getElementById("history-close").addEventListener("click", () => {
     document.getElementById("history-modal").hidden = true;
   });
-  for (const modalId of ["room-stats-modal", "collaboration-modal", "history-modal"]) {
+  for (const modalId of ["room-stats-modal", "collaboration-modal", "history-modal", "chapter-editor-modal"]) {
     document.getElementById(modalId).addEventListener("click", (event) => {
       if (event.target === event.currentTarget) event.currentTarget.hidden = true;
     });
@@ -1810,7 +2032,8 @@ function bindEvents() {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || !["checkbox", "number"].includes(input.type)) return;
     const { id, field } = input.dataset;
-    if (!hasChapterId(id) || !["rev", "pyq", "pyqCount"].includes(field)) return;
+    const chapter = getChapters().find((item) => item.id === id);
+    if (!chapter || !["rev", "pyq", "pyqCount", "task"].includes(field)) return;
     if (field === "pyqCount") {
       const count = Number(input.value);
       if (!Number.isInteger(count) || count < 0 || count > 10000) {
@@ -1818,6 +2041,12 @@ function bindEvents() {
         return;
       }
       state.progress[id] = { ...(state.progress[id] || {}), pyqCount: count };
+    } else if (field === "task") {
+      if (!chapter.tasks?.some((task) => task.id === input.dataset.taskId)) return;
+      const taskProgress = { ...(state.progress[id]?.tasks || {}) };
+      if (input.checked) taskProgress[input.dataset.taskId] = true;
+      else delete taskProgress[input.dataset.taskId];
+      state.progress[id] = { ...(state.progress[id] || {}), tasks: taskProgress };
     } else {
       state.progress[id] = { ...(state.progress[id] || {}), [field]: input.checked };
     }
@@ -1840,6 +2069,11 @@ function bindEvents() {
       renderStats();
       return;
     }
+    const editButton = event.target.closest("button[data-edit-id]");
+    if (editButton && hasChapterId(editButton.dataset.editId)) {
+      openChapterEditor(editButton.dataset.editId);
+      return;
+    }
     const removeButton = event.target.closest("button[data-remove-id]");
     if (removeButton && hasChapterId(removeButton.dataset.removeId)) removeChapter(removeButton.dataset.removeId);
   });
@@ -1855,6 +2089,10 @@ function bindEvents() {
   });
 
   document.getElementById("chapter-form").addEventListener("submit", addChapter);
+  document.getElementById("chapter-editor-form").addEventListener("submit", saveChapterEdits);
+  document.getElementById("chapter-editor-close").addEventListener("click", () => {
+    document.getElementById("chapter-editor-modal").hidden = true;
+  });
   for (const id of ["search-input", "filter-subject", "filter-tier"]) {
     document.getElementById(id).addEventListener("input", renderChecklist);
     document.getElementById(id).addEventListener("change", renderChecklist);

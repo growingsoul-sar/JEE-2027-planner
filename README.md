@@ -19,7 +19,8 @@ One person can then create a room and share the six-character code or link. The 
 ## Using and testing
 
 - Your account's study data syncs through Firestore. A local browser copy supports loading while offline; changes sync when the account is online.
-- Room members can see each other's chapter progress, study time, PYQ counts, and latest mock score. Custom chapters, notes, polls, and chat are shared in the room.
+- Room members can see each other's chapter progress, study time, PYQ counts, and latest mock score. Chapter names, subjects, tiers, notes, checklist labels, and optional checklist items (for example, module questions) can be edited. Chapter setup changes are shared with both room members; each person's checklist marks remain personal. Custom chapters, notes, polls, and chat are also shared.
+- When updating an existing Firebase project, publish the current `firestore.rules` in Firebase Console so room chapter edits can sync.
 - Use **Sync app update** at the bottom of the page to check for a newly deployed version and reload into it, including the updated favicon.
 - Run the focused code tests with `node --test tests/app.test.js`.
 - A local preview with `python3 -m http.server 8000` is optional for development only; it is not needed to publish or use the site.
