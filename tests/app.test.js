@@ -138,9 +138,35 @@ class FakeAudio {
 }
 FakeAudio.played = [];
 
-function createPlanner({ firebase, storageData } = {}) {
+class FakeMessagePort {
+  postMessage(data) {
+    this.peer.onmessage?.({ data });
+  }
+
+  close() {}
+}
+
+class FakeMessageChannel {
+  constructor() {
+    this.port1 = new FakeMessagePort();
+    this.port2 = new FakeMessagePort();
+    this.port1.peer = this.port2;
+    this.port2.peer = this.port1;
+  }
+}
+
+function createPlanner({ firebase, storageData, navigator: navigatorMock = {} } = {}) {
   const elements = new Map();
   const storage = new Map(Object.entries(storageData || {}));
+  const location = {
+    protocol: "file:",
+    href: "file:///planner/index.html",
+    hash: "",
+    origin: "null",
+    pathname: "/planner/index.html",
+    reloadCount: 0,
+    reload() { this.reloadCount++; }
+  };
   const document = {
     body: new FakeElement("body"),
     getElementById(id) {
@@ -161,15 +187,10 @@ function createPlanner({ firebase, storageData } = {}) {
     Audio: FakeAudio,
     URL,
     URLSearchParams,
-    location: {
-      protocol: "file:",
-      href: "file:///planner/index.html",
-      hash: "",
-      origin: "null",
-      pathname: "/planner/index.html"
-    },
+    location,
     history: { replaceState() {} },
-    navigator: {},
+    navigator: navigatorMock,
+    MessageChannel: FakeMessageChannel,
     crypto: webcrypto,
     firebase,
     FIREBASE_CONFIG: firebase ? {
@@ -565,7 +586,7 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
     tasks: []
   }; saveState()`);
   owner.getElement("create-room").fire("click");
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  await new Promise((resolve) => setTimeout(resolve, 400));
   const roomCode = owner.evaluate("activeRoom");
   assert.match(roomCode, /^[A-HJ-NP-Z2-9]{6}$/);
   assert.equal(owner.getElement("connection-status").textContent, "Live room synced");
@@ -573,7 +594,7 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
   const friend = createPlanner({ firebase: backend.createFirebaseSdk("friend-uid") });
   friend.getElement("room-code").value = roomCode;
   friend.getElement("join-room").fire("click");
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  await new Promise((resolve) => setTimeout(resolve, 400));
   assert.equal(backend.documents.get(`studyRooms/${roomCode}`).memberUids.length, 2);
   assert.ok(friend.evaluate("roomMembers['owner-uid']"));
   assert.ok(owner.evaluate("roomMembers['friend-uid']"));
@@ -799,6 +820,16 @@ test("profile audio is size-limited, shared in the room, and playable from a fri
     "Focus clip.mp3"
   );
   assert.equal(friend.evaluate("roomProfileAudio['audio-owner']['1'].name"), "Focus clip.mp3");
+  const mp4Input = owner.getElement("profile-audio-file-2");
+  mp4Input.files = [{
+    name: "Motivation.mp4",
+    type: "video/mp4",
+    size: 300 * 1024,
+    dataUrl: "data:video/mp4;base64,SGVsbG8="
+  }];
+  mp4Input.fire("change");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(friend.evaluate("roomProfileAudio['audio-owner']['2'].name"), "Motivation.mp4");
 
   const findElement = (element, predicate) => {
     if (predicate(element)) return element;
@@ -821,13 +852,115 @@ test("profile audio is size-limited, shared in the room, and playable from a fri
   assert.equal(FakeAudio.played[0].length, encodedAudio.length);
   assert.equal(FakeAudio.played[0].slice(-24), encodedAudio.slice(-24));
 
+  const mp4Button = findElement(
+    friend.getElement("members-list"),
+    (element) => element.dataset.profileAudioPlay === "audio-owner:2"
+  );
+  assert.ok(mp4Button);
+  mp4Button.fire("click");
+  await Promise.resolve();
+  assert.equal(FakeAudio.played.length, 2);
+  assert.equal(FakeAudio.played[1], "data:video/mp4;base64,SGVsbG8=");
+
   owner.getElement("profile-audio-remove-1").fire("click");
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`), false);
+  assert.ok(findElement(friend.getElement("members-list"), (element) => element.dataset.profileAudioAvatar === "audio-owner"));
+  owner.getElement("profile-audio-remove-2").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/2`), false);
   assert.equal(
     findElement(friend.getElement("members-list"), (element) => element.dataset.profileAudioAvatar === "audio-owner"),
     null
   );
+});
+
+test("sync app update refreshes app assets even when the service worker script is unchanged", async () => {
+  let updateChecks = 0;
+  const worker = {
+    postMessage(message, ports) {
+      if (message === "CHECK_FOR_UPDATES") {
+        updateChecks++;
+        ports[0].postMessage({ ok: true, changed: true });
+      }
+    }
+  };
+  const registration = {
+    active: worker,
+    waiting: null,
+    installing: null,
+    async update() {}
+  };
+  const serviceWorker = {
+    controller: worker,
+    async getRegistration() { return registration; },
+    async register() { return registration; },
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const planner = createPlanner({ navigator: { serviceWorker } });
+
+  await planner.evaluate("checkForAppUpdate()");
+
+  assert.equal(updateChecks, 1);
+  assert.equal(planner.evaluate("location.reloadCount"), 1);
+  assert.match(planner.getElement("update-status").textContent, /Latest app files found/);
+  assert.equal(planner.getElement("sync-update").disabled, false);
+});
+
+test("service worker re-fetches and caches current app files on update request", async () => {
+  const handlers = {};
+  const cachedResponses = new Map();
+  const cache = {
+    async match(url) { return cachedResponses.get(String(url)); },
+    async put(url, response) { cachedResponses.set(String(url), response); }
+  };
+  const caches = {
+    async open() { return cache; },
+    async keys() { return ["jee-planner-v5", "jee-planner-v6"]; },
+    async delete() { return true; }
+  };
+  const self = {
+    registration: { scope: "https://planner.test/" },
+    location: { origin: "https://planner.test" },
+    clients: { async claim() {} },
+    skipWaiting() {},
+    addEventListener(type, callback) { handlers[type] = callback; }
+  };
+  let deployedRevision = "first";
+  const workerFetch = async (url, options) => {
+    assert.equal(options.cache, "no-store");
+    return new Response(`${deployedRevision}:${url}`, { status: 200 });
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8"), {
+    self,
+    caches,
+    fetch: workerFetch,
+    URL,
+    Response,
+    Promise
+  });
+
+  const installEvent = { waitUntil(promise) { this.promise = promise; } };
+  handlers.install(installEvent);
+  await installEvent.promise;
+  assert.ok(cachedResponses.size > 0);
+
+  deployedRevision = "latest";
+  const channel = new FakeMessageChannel();
+  let updateResult;
+  channel.port1.onmessage = ({ data }) => { updateResult = data; };
+  const messageEvent = {
+    data: "CHECK_FOR_UPDATES",
+    ports: [channel.port2],
+    waitUntil(promise) { this.promise = promise; }
+  };
+  handlers.message(messageEvent);
+  await messageEvent.promise;
+
+  assert.equal(updateResult?.ok, true);
+  assert.equal(updateResult?.changed, true);
+  assert.match(await cachedResponses.values().next().value.text(), /^latest:/);
 });
 
 test("old settings chapter targets migrate into the new focus target list and avatars use illustrations", () => {

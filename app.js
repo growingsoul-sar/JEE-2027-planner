@@ -10,7 +10,7 @@ const MAX_ROOM_MEMBERS = 6;
 const MAX_FOCUS_TARGETS = 50;
 const MAX_PROFILE_AUDIO_BYTES = 700 * 1024;
 const MAX_PROFILE_AUDIO_DATA_URL_LENGTH = 960000;
-const PROFILE_AUDIO_TYPES = ["audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav", "audio/ogg", "audio/webm", "audio/aac"];
+const PROFILE_AUDIO_TYPES = ["audio/mpeg", "audio/mp4", "video/mp4", "audio/m4a", "audio/x-m4a", "audio/wav", "audio/x-wav", "audio/ogg", "audio/webm", "audio/aac"];
 const AVATAR_IMAGES = {
   "avatar-1": "avatars/aurora.svg",
   "avatar-2": "avatars/orbit.svg",
@@ -479,7 +479,7 @@ async function saveProfileAudio(slot, file) {
     return;
   }
   if (!PROFILE_AUDIO_TYPES.includes(file.type)) {
-    message.textContent = "Choose an MP3, WAV, OGG, AAC, MP4, or WebM audio file.";
+    message.textContent = "Choose an MP3, M4A/MP4, WAV, OGG, AAC, or WebM audio file.";
     fileInput.value = "";
     return;
   }
@@ -2962,6 +2962,71 @@ function bindEvents() {
   }
 }
 
+function requestWorkerUpdateCheck(worker) {
+  return new Promise((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timeout = setTimeout(() => {
+      channel.port1.close();
+      reject(new Error("The app update check timed out. Check your connection and try again."));
+    }, 30000);
+    channel.port1.onmessage = ({ data }) => {
+      clearTimeout(timeout);
+      channel.port1.close();
+      if (!data?.ok) {
+        reject(new Error(data?.error || "The app update check failed."));
+        return;
+      }
+      resolve(Boolean(data.changed));
+    };
+    try {
+      worker.postMessage("CHECK_FOR_UPDATES", [channel.port2]);
+    } catch (error) {
+      clearTimeout(timeout);
+      channel.port1.close();
+      reject(error);
+    }
+  });
+}
+
+function activateWaitingWorker(worker) {
+  return new Promise((resolve, reject) => {
+    const serviceWorker = navigator.serviceWorker;
+    const timeout = setTimeout(() => {
+      serviceWorker.removeEventListener("controllerchange", handleControllerChange);
+      reject(new Error("The app update did not activate in time. Try again or refresh the page."));
+    }, 30000);
+    function handleControllerChange() {
+      clearTimeout(timeout);
+      resolve();
+    }
+    serviceWorker.addEventListener("controllerchange", handleControllerChange, { once: true });
+    try {
+      worker.postMessage("SKIP_WAITING");
+    } catch (error) {
+      clearTimeout(timeout);
+      serviceWorker.removeEventListener("controllerchange", handleControllerChange);
+      reject(error);
+    }
+  });
+}
+
+async function waitForInstallingWorker(worker) {
+  if (["installed", "activated", "redundant"].includes(worker.state)) return;
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      worker.removeEventListener("statechange", handleStateChange);
+      reject(new Error("The new app version is still installing. Try again shortly."));
+    }, 30000);
+    function handleStateChange() {
+      if (!["installed", "activated", "redundant"].includes(worker.state)) return;
+      clearTimeout(timeout);
+      worker.removeEventListener("statechange", handleStateChange);
+      resolve();
+    }
+    worker.addEventListener("statechange", handleStateChange);
+  });
+}
+
 async function checkForAppUpdate() {
   const status = document.getElementById("update-status");
   const button = document.getElementById("sync-update");
@@ -2974,27 +3039,25 @@ async function checkForAppUpdate() {
       return;
     }
     const registration = await navigator.serviceWorker.getRegistration()
-      || await navigator.serviceWorker.register("./sw.js");
+      || await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
     await registration.update();
     let waitingWorker = registration.waiting;
     if (!waitingWorker && registration.installing) {
-      const worker = registration.installing;
-      if (!["installed", "activated", "redundant"].includes(worker.state)) {
-        await new Promise((resolve) => {
-          worker.addEventListener("statechange", () => {
-            if (["installed", "activated", "redundant"].includes(worker.state)) resolve();
-          });
-        });
-      }
+      await waitForInstallingWorker(registration.installing);
       waitingWorker = registration.waiting;
     }
-    if (!waitingWorker) {
-      status.textContent = "You're using the latest version.";
-      return;
+    if (waitingWorker) {
+      status.textContent = "Installing the latest app version…";
+      await activateWaitingWorker(waitingWorker);
+    } else {
+      const worker = registration.active || navigator.serviceWorker.controller;
+      if (!worker) throw new Error("The app updater is not ready yet. Try again shortly.");
+      const changed = await requestWorkerUpdateCheck(worker);
+      status.textContent = changed
+        ? "Latest app files found. Reloading…"
+        : "You're on the latest version. Refreshing the app…";
     }
-    status.textContent = "Installing update…";
-    navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
-    waitingWorker.postMessage("SKIP_WAITING");
+    location.reload();
   } catch (error) {
     status.textContent = `Could not check for an app update: ${error.message}`;
   } finally {
@@ -3004,7 +3067,7 @@ async function checkForAppUpdate() {
 
 function initializeServiceWorker() {
   if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
-  navigator.serviceWorker.register("./sw.js")
+  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
     .catch((error) => {
       storageWarning = `Could not enable offline support: ${error.message}`;
       renderStorageNotice();
