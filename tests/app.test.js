@@ -127,16 +127,29 @@ class FakeFileReader {
 class FakeAudio {
   constructor(source) {
     this.src = source;
+    this.paused = true;
+    this.pauseCount = 0;
+    this.listeners = {};
+    FakeAudio.instances.push(this);
+  }
+
+  addEventListener(type, callback) {
+    (this.listeners[type] ||= []).push(callback);
   }
 
   play() {
+    this.paused = false;
     FakeAudio.played.push(this.src);
     return Promise.resolve();
   }
 
-  pause() {}
+  pause() {
+    this.paused = true;
+    this.pauseCount++;
+  }
 }
 FakeAudio.played = [];
+FakeAudio.instances = [];
 
 class FakeMessagePort {
   postMessage(data) {
@@ -782,6 +795,8 @@ test("focus targets are private per-member checklists but visible to friends; ti
 });
 
 test("profile audio is size-limited, shared in the room, and playable from a friend's profile", async () => {
+  FakeAudio.played.length = 0;
+  FakeAudio.instances.length = 0;
   const backend = createFirestoreBackend();
   const owner = createPlanner({ firebase: backend.createFirebaseSdk("audio-owner") });
   owner.getElement("create-room").fire("click");
@@ -851,6 +866,10 @@ test("profile audio is size-limited, shared in the room, and playable from a fri
   assert.equal(FakeAudio.played.length, 1);
   assert.equal(FakeAudio.played[0].length, encodedAudio.length);
   assert.equal(FakeAudio.played[0].slice(-24), encodedAudio.slice(-24));
+  assert.equal(FakeAudio.instances[0].paused, false);
+  avatarButton.fire("click");
+  assert.equal(FakeAudio.instances[0].paused, true);
+  assert.equal(FakeAudio.instances[0].pauseCount, 1);
 
   const mp4Button = findElement(
     friend.getElement("members-list"),
@@ -861,6 +880,9 @@ test("profile audio is size-limited, shared in the room, and playable from a fri
   await Promise.resolve();
   assert.equal(FakeAudio.played.length, 2);
   assert.equal(FakeAudio.played[1], "data:video/mp4;base64,SGVsbG8=");
+  assert.equal(FakeAudio.instances[1].paused, false);
+  mp4Button.fire("click");
+  assert.equal(FakeAudio.instances[1].paused, true);
 
   owner.getElement("profile-audio-remove-1").fire("click");
   await new Promise((resolve) => setTimeout(resolve, 30));

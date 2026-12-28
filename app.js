@@ -86,6 +86,7 @@ let roomAudioListeners = {};
 let publishTimeout = null;
 let heartbeatTimer = null;
 let currentProfileAudioPlayer = null;
+let currentProfileAudioKey = null;
 let roomOperationPending = false;
 let storageWarning = "";
 let accountStateReady = false;
@@ -528,11 +529,37 @@ function playProfileAudio(uid, slot) {
     roomStatus("Audio playback is not supported in this browser.", true);
     return;
   }
+  const key = `${uid}:${slot}`;
+  if (currentProfileAudioPlayer && currentProfileAudioKey === key) {
+    stopProfileAudio();
+    roomStatus("Profile audio stopped.");
+    return;
+  }
+  stopProfileAudio();
+  const player = new Audio(clip.dataUrl);
+  currentProfileAudioPlayer = player;
+  currentProfileAudioKey = key;
+  player.addEventListener("ended", () => {
+    if (currentProfileAudioPlayer !== player) return;
+    currentProfileAudioPlayer = null;
+    currentProfileAudioKey = null;
+  }, { once: true });
+  player.play()
+    .then(() => {
+      if (currentProfileAudioPlayer === player) {
+        roomStatus(`Playing ${roomMembers[uid]?.name || "your friend's"} profile audio.`);
+      }
+    })
+    .catch((error) => {
+      if (currentProfileAudioPlayer === player) stopProfileAudio();
+      roomStatus(`Could not play profile audio: ${error.message}`, true);
+    });
+}
+
+function stopProfileAudio() {
   if (currentProfileAudioPlayer) currentProfileAudioPlayer.pause();
-  currentProfileAudioPlayer = new Audio(clip.dataUrl);
-  currentProfileAudioPlayer.play()
-    .then(() => roomStatus(`Playing ${roomMembers[uid]?.name || "your friend's"} profile audio.`))
-    .catch((error) => roomStatus(`Could not play profile audio: ${error.message}`, true));
+  currentProfileAudioPlayer = null;
+  currentProfileAudioKey = null;
 }
 
 function renderAvatarPreview() {
@@ -1132,8 +1159,7 @@ function cleanRoomListeners() {
   for (const unsubscribe of Object.values(roomAudioListeners)) unsubscribe();
   roomAudioListeners = {};
   roomProfileAudio = {};
-  if (currentProfileAudioPlayer) currentProfileAudioPlayer.pause();
-  currentProfileAudioPlayer = null;
+  stopProfileAudio();
   roomChapterOverrides = {};
   if (publishTimeout) clearTimeout(publishTimeout);
   publishTimeout = null;
