@@ -8,8 +8,8 @@ const DEFAULT_EXAM_DATE = "2027-01-20";
 const SUBJECTS = ["Physics", "Chemistry", "Maths"];
 const MAX_ROOM_MEMBERS = 6;
 const MAX_FOCUS_TARGETS = 50;
-const MAX_PROFILE_AUDIO_BYTES = 700 * 1024;
-const MAX_PROFILE_AUDIO_DATA_URL_LENGTH = 960000;
+const MAX_PROFILE_AUDIO_BYTES = 500 * 1024;
+const MAX_PROFILE_AUDIO_DATA_URL_LENGTH = 700000;
 const PROFILE_AUDIO_TYPES = ["audio/mpeg", "audio/mp4", "video/mp4", "audio/m4a", "audio/x-m4a", "audio/wav", "audio/x-wav", "audio/ogg", "audio/webm", "audio/aac"];
 const AVATAR_IMAGES = {
   "avatar-1": "avatars/aurora.svg",
@@ -484,7 +484,7 @@ async function saveProfileAudio(slot, file) {
     return;
   }
   if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_PROFILE_AUDIO_BYTES) {
-    message.textContent = "Each profile audio clip must be between 1 byte and 700 KB.";
+    message.textContent = "Each profile audio clip must be between 1 byte and 500 KB.";
     fileInput.value = "";
     return;
   }

@@ -796,21 +796,21 @@ test("profile audio is size-limited, shared in the room, and playable from a fri
   input.fire("change");
   assert.match(owner.getElement("profile-audio-message").textContent, /Choose an MP3/);
   assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`), false);
-  const encodedAudio = `data:audio/mpeg;base64,${"A".repeat(955736)}`;
+  const encodedAudio = `data:audio/mpeg;base64,${"A".repeat(682668)}`;
   input.files = [{
     name: "too-large.mp3",
     type: "audio/mpeg",
-    size: 700 * 1024 + 1,
+    size: 500 * 1024 + 1,
     dataUrl: "data:audio/mpeg;base64,SGVsbG8="
   }];
   input.fire("change");
-  assert.match(owner.getElement("profile-audio-message").textContent, /700 KB/);
+  assert.match(owner.getElement("profile-audio-message").textContent, /500 KB/);
   assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`), false);
 
   input.files = [{
     name: "Focus clip.mp3",
     type: "audio/mpeg",
-    size: 700 * 1024,
+    size: 500 * 1024,
     dataUrl: encodedAudio
   }];
   input.fire("change");
