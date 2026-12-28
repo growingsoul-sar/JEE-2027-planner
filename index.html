@@ -18,6 +18,7 @@
         <h1>JEE 2027 Study Planner</h1>
         <p class="subtitle">Small, steady sessions beat last-minute marathons. Plan, practise, review, repeat.</p>
       </div>
+      <button type="button" class="btn ghost settings-button" id="open-settings">Settings</button>
       <div class="countdown-wrap">
         <label for="exam-date">Planning target (edit when dates are official)</label>
         <input id="exam-date" type="date" />
@@ -29,17 +30,6 @@
         </div>
       </div>
     </header>
-
-    <section class="card account-bar" aria-label="Account sync">
-      <div>
-        <p class="eyebrow">YOUR ACCOUNT</p>
-        <p id="account-status" class="account-status" role="status">Sign in to sync your progress across devices.</p>
-      </div>
-      <div class="row wrap">
-        <button type="button" class="btn primary" id="google-sign-in">Continue with Google</button>
-        <button type="button" class="btn ghost" id="google-sign-out" hidden>Sign out</button>
-      </div>
-    </section>
 
     <section class="card guidance" aria-labelledby="guidance-title">
       <div class="card-head wrap">
@@ -122,8 +112,7 @@
         <button type="button" class="btn" id="copy-invite" disabled>Copy invite link</button>
         <button type="button" class="btn ghost" id="leave-room" hidden>Leave room</button>
         <button type="button" class="btn" id="open-room-stats" disabled>Room progress</button>
-        <button type="button" class="btn" id="open-notes" disabled>Shared notes & polls</button>
-        <button type="button" class="btn" id="open-chat" disabled>Room chat</button>
+        <button type="button" class="btn" id="open-notes" disabled>Shared room</button>
       </div>
       <div id="room-invite" class="room-invite" hidden>
         <label for="invite-url">Invite link (share privately)</label>
@@ -330,10 +319,6 @@
           <h2 id="collaboration-title">Study partner space</h2>
           <button type="button" class="btn ghost modal-close" id="collaboration-close" aria-label="Close notes and chat">Close</button>
         </div>
-        <div class="row collaboration-tabs" role="tablist">
-          <button type="button" class="btn active" id="show-notes" role="tab" aria-selected="true">Notes & polls</button>
-          <button type="button" class="btn" id="show-chat" role="tab" aria-selected="false">Chat</button>
-        </div>
         <section id="notes-panel" class="collaboration-panel">
           <form id="note-form" class="collaboration-form">
             <label for="note-text">Share a note</label>
@@ -369,7 +354,7 @@
             </div>
           </form>
         </section>
-        <section id="chat-panel" class="collaboration-panel" hidden>
+        <section id="chat-panel" class="collaboration-panel">
           <form id="chat-form" class="collaboration-form row">
             <label class="sr-only" for="chat-text">Message</label>
             <input id="chat-text" type="text" maxlength="1000" placeholder="Write a message…" required />
@@ -381,13 +366,69 @@
       </section>
     </div>
 
+    <div class="modal-backdrop" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+      <section class="modal-card settings-card">
+        <div class="card-head wrap">
+          <h2 id="settings-title">Settings</h2>
+          <button type="button" class="btn ghost modal-close" id="settings-close" aria-label="Close settings">Close</button>
+        </div>
+        <div class="settings-grid">
+          <section class="settings-section">
+            <p class="eyebrow">YOUR PROFILE</p>
+            <label>Name
+              <input id="profile-name" type="text" maxlength="24" autocomplete="name" />
+            </label>
+            <label>About you
+              <textarea id="profile-bio" maxlength="180" rows="3" placeholder="Exams, weak subjects, or a short goal"></textarea>
+            </label>
+            <label>Profile picture
+              <select id="profile-avatar">
+                <option value="avatar-1">Aurora</option>
+                <option value="avatar-2">Orbit</option>
+                <option value="avatar-3">Focus</option>
+                <option value="avatar-4">Mountain</option>
+              </select>
+            </label>
+            <div id="profile-avatar-preview" class="profile-avatar-preview" aria-label="Profile picture preview"></div>
+          </section>
+          <section class="settings-section">
+            <p class="eyebrow">DAILY RESET</p>
+            <label>My study day starts at
+              <select id="day-start-hour">
+                <option value="0">12:00 AM (midnight)</option>
+                <option value="6">6:00 AM</option>
+              </select>
+            </label>
+            <p class="hint">Your study log rolls to a new day 24 hours after the chosen start time.</p>
+            <p class="eyebrow">THEME</p>
+            <div class="theme-picker" role="radiogroup" aria-label="Theme">
+              <button type="button" class="theme-choice theme-midnight" data-theme="midnight" role="radio">Midnight</button>
+              <button type="button" class="theme-choice theme-ocean" data-theme="ocean" role="radio">Ocean</button>
+              <button type="button" class="theme-choice theme-sunset" data-theme="sunset" role="radio">Sunset</button>
+            </div>
+          </section>
+          <section class="settings-section settings-wide">
+            <p class="eyebrow">MY TARGETS</p>
+            <p class="hint">Choose chapters for your personal target list. You can still add custom chapters in the checklist section.</p>
+            <div id="target-chapter-list" class="target-chapter-list"></div>
+          </section>
+          <section class="settings-section settings-wide">
+            <p class="eyebrow">YOUR ACCOUNT</p>
+            <p id="account-status" class="account-status" role="status">Sign in to sync your progress across devices.</p>
+            <div class="row wrap">
+              <button type="button" class="btn primary" id="google-sign-in">Continue with Google</button>
+              <button type="button" class="btn ghost" id="google-sign-out" hidden>Sign out</button>
+              <button type="button" class="btn" id="sync-update">Sync app update</button>
+              <span id="update-status" role="status">App updates install when available.</span>
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+
     <p class="storage-notice" id="storage-notice" role="status" hidden></p>
     <footer>
       <span>Made for a small study partnership. Keep goals realistic, take breaks, and update the target date when official dates are announced.</span>
-      <span class="app-update">
-        <button type="button" class="btn ghost" id="sync-update">Sync app update</button>
-        <span id="update-status" role="status">App updates install when available.</span>
-      </span>
     </footer>
   </main>
 

@@ -56,7 +56,9 @@ const CHAPTERS = [
 ];
 
 const CHAPTER_IDS = new Set(CHAPTERS.map((chapter) => chapter.id));
+let preferredDayStartHour = 0;
 let state = loadState();
+preferredDayStartHour = state.dayStartHour || 0;
 let firebaseApp = null;
 let firebaseAuth = null;
 let firestore = null;
@@ -80,6 +82,7 @@ let collaborationPosts = [];
 let lastPlannerDate = todayKey();
 
 function todayKey(date = new Date()) {
+  const startHour = preferredDayStartHour === 6 ? 6 : 0;
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
     year: "numeric",
@@ -87,7 +90,14 @@ function todayKey(date = new Date()) {
     day: "2-digit"
   }).formatToParts(date);
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${values.year}-${values.month}-${values.day}`;
+  const hour = Number(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    hourCycle: "h23"
+  }).format(date));
+  const adjusted = new Date(`${values.year}-${values.month}-${values.day}T12:00:00Z`);
+  if (startHour === 6 && hour < 6) adjusted.setUTCDate(adjusted.getUTCDate() - 1);
+  return adjusted.toISOString().slice(0, 10);
 }
 
 function totalPyqsAttempted(progress = state.progress) {
@@ -113,6 +123,11 @@ function blankDay(goalMinutes = null) {
 function defaultState() {
   return {
     name: "You",
+    profileBio: "",
+    profileAvatar: "avatar-1",
+    dayStartHour: 0,
+    theme: "midnight",
+    targetChapterIds: [],
     roomId: "",
     progress: {},
     reviewDue: {},
@@ -304,6 +319,13 @@ function normalizeState(raw) {
   return {
     ...base,
     name: typeof raw.name === "string" ? raw.name.slice(0, 24) : base.name,
+    profileBio: typeof raw.profileBio === "string" ? raw.profileBio.slice(0, 180) : "",
+    profileAvatar: ["avatar-1", "avatar-2", "avatar-3", "avatar-4"].includes(raw.profileAvatar) ? raw.profileAvatar : "avatar-1",
+    dayStartHour: Number(raw.dayStartHour) === 6 ? 6 : 0,
+    theme: ["midnight", "ocean", "sunset"].includes(raw.theme) ? raw.theme : "midnight",
+    targetChapterIds: Array.isArray(raw.targetChapterIds)
+      ? [...new Set(raw.targetChapterIds.filter((id) => typeof id === "string"))].slice(0, 200)
+      : [],
     roomId: /^[A-HJ-NP-Z2-9]{6}$/.test(roomId) ? roomId : "",
     progress,
     reviewDue,
@@ -354,6 +376,46 @@ function profileDocument(uid = firebaseUser?.uid) {
   return firestore.collection("userData").doc(uid);
 }
 
+function applyAppearance() {
+  document.body.classList.remove("theme-ocean", "theme-sunset");
+  if (state.theme === "ocean") document.body.classList.add("theme-ocean");
+  if (state.theme === "sunset") document.body.classList.add("theme-sunset");
+  preferredDayStartHour = state.dayStartHour === 6 ? 6 : 0;
+}
+
+function renderSettings() {
+  document.getElementById("profile-name").value = state.name;
+  document.getElementById("profile-bio").value = state.profileBio || "";
+  document.getElementById("profile-avatar").value = state.profileAvatar || "avatar-1";
+  document.getElementById("day-start-hour").value = String(state.dayStartHour || 0);
+  renderAvatarPreview();
+  (document.querySelectorAll ? document.querySelectorAll("[data-theme]") : []).forEach((button) => {
+    const active = button.dataset.theme === state.theme;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-checked", String(active));
+  });
+  const targetList = document.getElementById("target-chapter-list");
+  targetList.replaceChildren();
+  const selected = new Set(state.targetChapterIds || []);
+  for (const chapter of getChapters()) {
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.targetId = chapter.id;
+    checkbox.checked = selected.has(chapter.id);
+    const text = document.createElement("span");
+    text.textContent = `${chapter.subject} · ${chapter.name}`;
+    label.append(checkbox, text);
+    targetList.append(label);
+  }
+}
+
+function renderAvatarPreview() {
+  const symbols = { "avatar-1": "A", "avatar-2": "O", "avatar-3": "F", "avatar-4": "M" };
+  document.getElementById("profile-avatar-preview").textContent =
+    symbols[document.getElementById("profile-avatar").value] || "A";
+}
+
 function renderAccountStatus(message, isError = false) {
   const status = document.getElementById("account-status");
   status.textContent = message;
@@ -367,6 +429,7 @@ function renderState() {
   renderStats();
   renderMockList();
   renderTimer();
+  applyAppearance();
   document.getElementById("user-name").value = state.name;
   document.getElementById("timer-subject").value = state.timer.subject;
   document.getElementById("exam-date").value = state.examDate;
@@ -540,10 +603,19 @@ function renderStats() {
 
 function renderGuidance() {
   const chapters = getChapters();
-  const next = SUBJECTS.map((subject) => chapters.find((chapter) => (
-    chapter.subject === subject
+  const targetIds = new Set(state.targetChapterIds || []);
+  const targetNext = chapters.find((chapter) => targetIds.has(chapter.id) && !isChapterComplete(chapter));
+  const weakSubject = SUBJECTS.map((subject) => {
+    const chaptersForSubject = chapters.filter((chapter) => chapter.subject === subject);
+    const { done, total } = getChecklistCounts(chaptersForSubject);
+    return { subject, pct: total ? done / total : 1 };
+  }).sort((a, b) => a.pct - b.pct)[0]?.subject;
+  const next = targetNext || chapters.find((chapter) => (
+    chapter.subject === weakSubject
     && chapter.tier === 1
     && !isChapterComplete(chapter)
+  )) || SUBJECTS.map((subject) => chapters.find((chapter) => (
+    chapter.subject === subject && chapter.tier === 1 && !isChapterComplete(chapter)
   ))).find(Boolean);
   const activeIds = new Set(chapters.map((chapter) => chapter.id));
   const dueCount = Object.entries(state.reviewDue).filter(([id, date]) => activeIds.has(id) && date <= todayKey()).length;
@@ -1094,6 +1166,9 @@ function memberSnapshot() {
   }));
   return {
     name: state.name || "Study partner",
+    profileBio: state.profileBio || "",
+    profileAvatar: state.profileAvatar || "avatar-1",
+    dayStartHour: state.dayStartHour || 0,
     pct: calcPct(),
     tierOne: completedTierOne(),
     pyqsAttempted: totalPyqsAttempted(),
@@ -1111,7 +1186,8 @@ function memberSnapshot() {
         task.id,
         state.progress[chapter.id]?.tasks?.[task.id] === true
       ]))
-    }))
+    })),
+    studyHistory: state.logs
   };
 }
 
@@ -1135,7 +1211,6 @@ function renderFriendRoom() {
   document.getElementById("leave-room").hidden = !active;
   document.getElementById("open-room-stats").disabled = !active;
   document.getElementById("open-notes").disabled = !active;
-  document.getElementById("open-chat").disabled = !active;
   const invite = document.getElementById("room-invite");
   if (active) {
     invite.hidden = false;
@@ -1174,6 +1249,14 @@ function renderFriendRoom() {
     const title = document.createElement("div");
     title.className = "compare-title";
     title.textContent = `${member.name || "Study partner"}${uid === firebaseUser.uid ? " (you)" : ""}`;
+    if (member.profileBio) {
+      const bio = document.createElement("div");
+      bio.className = "member-presence";
+      bio.textContent = member.profileBio;
+      box.append(title, bio);
+    } else {
+      box.append(title);
+    }
     const stat = document.createElement("div");
     stat.className = "compare-stat";
     const isToday = member.date === todayKey();
@@ -1182,7 +1265,7 @@ function renderFriendRoom() {
     online.className = "member-presence";
     const updatedAt = typeof member.updatedAt?.toMillis === "function" ? member.updatedAt.toMillis() : 0;
     online.textContent = Date.now() - updatedAt < 90000 ? "Online now" : "Last shared progress saved";
-    box.append(title, stat, online);
+    box.append(stat, online);
     if (member.subjectProgress && typeof member.subjectProgress === "object") {
       const subjects = document.createElement("div");
       subjects.className = "member-presence";
@@ -1206,22 +1289,56 @@ function renderFriendRoom() {
       const details = document.createElement("details");
       details.className = "member-chapters";
       const summary = document.createElement("summary");
-      summary.textContent = `Chapter checklist (${member.chapterProgress.length})`;
-      const chapterList = document.createElement("ul");
+      summary.textContent = `Chapter checklist · full history (${member.chapterProgress.length})`;
+      const table = document.createElement("table");
+      table.className = "member-chapters-table";
+      table.innerHTML = "<thead><tr><th>Subject</th><th>Chapter</th><th>Rev</th><th>PYQ</th><th>Tasks</th></tr></thead>";
+      const tbody = document.createElement("tbody");
       for (const chapter of member.chapterProgress) {
         if (!chapter || typeof chapter.name !== "string") continue;
-        const item = document.createElement("li");
-        const statuses = [
-          chapter.rev ? `${chapter.revLabel || "Rev"} complete` : "",
-          chapter.pyq ? `${chapter.pyqLabel || "PYQ"} complete` : "",
-          ...(chapter.tasks || []).filter((task) => chapter.tasksDone?.[task.id])
-            .map((task) => `${task.label} complete`),
-          Number(chapter.pyqCount) > 0 ? `${Number(chapter.pyqCount)} PYQs` : ""
-        ].filter(Boolean);
-        item.textContent = `${chapter.subject}: ${chapter.name} — ${statuses.join(", ") || "Not started"}`;
-        chapterList.append(item);
+        const row = document.createElement("tr");
+        const taskDone = (chapter.tasks || []).filter((task) => chapter.tasksDone?.[task.id]).length;
+        const taskTotal = (chapter.tasks || []).length;
+        const cells = [
+          chapter.subject,
+          chapter.name,
+          chapter.rev ? "✓" : "—",
+          chapter.pyq ? `✓ (${Number(chapter.pyqCount) || 0})` : "—",
+          taskTotal ? `${taskDone}/${taskTotal}` : "—"
+        ];
+        cells.forEach((value, index) => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          if (index >= 2 && value !== "—" && value !== "0/0") cell.className = "done";
+          row.append(cell);
+        });
+        tbody.append(row);
       }
-      details.append(summary, chapterList);
+      table.append(tbody);
+      details.append(summary, table);
+      if (member.studyHistory && typeof member.studyHistory === "object") {
+        const history = document.createElement("div");
+        history.className = "friend-history";
+        const historyTable = document.createElement("table");
+        historyTable.className = "member-chapters-table";
+        historyTable.innerHTML = "<thead><tr><th>Date</th><th>Studied</th><th>Physics</th><th>Chemistry</th><th>Maths</th></tr></thead>";
+        const historyBody = document.createElement("tbody");
+        Object.entries(member.studyHistory).sort(([a], [b]) => b.localeCompare(a)).forEach(([date, day]) => {
+          const row = document.createElement("tr");
+          [date, formatStudyTime(Number(day.total) || 0),
+            formatStudyTime(Number(day.subjects?.Physics) || 0),
+            formatStudyTime(Number(day.subjects?.Chemistry) || 0),
+            formatStudyTime(Number(day.subjects?.Maths) || 0)].forEach((value) => {
+              const cell = document.createElement("td");
+              cell.textContent = value;
+              row.append(cell);
+            });
+          historyBody.append(row);
+        });
+        historyTable.append(historyBody);
+        history.append(historyTable);
+        details.append(history);
+      }
       box.append(details);
     }
     list.append(box);
@@ -1237,15 +1354,12 @@ function renderFriendRoom() {
 function renderCollaborationFeed() {
   const feed = document.getElementById("collaboration-feed");
   if (!feed) return;
-  const chatMode = !document.getElementById("chat-panel").hidden;
-  const posts = collaborationPosts
-    .filter((post) => chatMode ? post.type === "chat" : post.type !== "chat")
-    .slice(-100);
+  const posts = [...collaborationPosts].reverse().slice(0, 100);
   feed.replaceChildren();
   if (!posts.length) {
     const empty = document.createElement("p");
     empty.className = "empty-state";
-    empty.textContent = chatMode ? "No messages yet. Start the conversation." : "No shared notes or polls yet.";
+    empty.textContent = "No shared messages, notes, or polls yet.";
     feed.append(empty);
     return;
   }
@@ -1259,6 +1373,12 @@ function renderCollaborationFeed() {
     const type = document.createElement("span");
     type.textContent = post.type === "poll" ? "Poll" : post.type === "chat" ? "Chat" : "Note";
     meta.append(author, type);
+    const time = document.createElement("span");
+    const timestamp = typeof post.createdAt?.toMillis === "function" ? post.createdAt.toMillis() : 0;
+    time.textContent = timestamp
+      ? new Date(timestamp).toLocaleString("en-IN", { day: "numeric", month:"short", hour:"2-digit", minute:"2-digit" })
+      : "Just now";
+    meta.append(time);
     if (post.type === "poll") {
       const priority = document.createElement("span");
       priority.className = `poll-priority ${["low", "normal", "high"].includes(post.priority) ? post.priority : "normal"}`;
@@ -1311,7 +1431,7 @@ function renderCollaborationFeed() {
     }
     feed.append(item);
   }
-  feed.scrollTop = feed.scrollHeight;
+  feed.scrollTop = 0;
 }
 
 async function sendRoomPost(type, text, options = [], mode = "single", priority = "normal") {
@@ -1622,7 +1742,6 @@ async function leaveRoom() {
             if (!current.exists) return;
             const currentMembers = current.data().memberUids || [];
             if (!currentMembers.includes(leavingUser.uid)) return;
-            transaction.delete(ref.collection("members").doc(leavingUser.uid));
             if (currentMembers.length === 1) {
               transaction.delete(ref);
             } else {
@@ -1920,18 +2039,61 @@ async function addChapter(event) {
 }
 
 function setCollaborationTab(mode) {
-  const chatMode = mode === "chat";
-  document.getElementById("notes-panel").hidden = chatMode;
-  document.getElementById("chat-panel").hidden = !chatMode;
-  document.getElementById("show-notes").classList.toggle("active", !chatMode);
-  document.getElementById("show-notes").setAttribute("aria-selected", String(!chatMode));
-  document.getElementById("show-chat").classList.toggle("active", chatMode);
-  document.getElementById("show-chat").setAttribute("aria-selected", String(chatMode));
+  document.getElementById("notes-panel").hidden = false;
+  document.getElementById("chat-panel").hidden = false;
   renderCollaborationFeed();
 }
 
 function bindEvents() {
   initializePollOptionInputs();
+  document.getElementById("open-settings").addEventListener("click", () => {
+    renderSettings();
+    document.getElementById("settings-modal").hidden = false;
+  });
+  document.getElementById("settings-close").addEventListener("click", () => {
+    document.getElementById("settings-modal").hidden = true;
+  });
+  document.getElementById("profile-name").addEventListener("input", (event) => {
+    state.name = event.target.value.trim().slice(0, 24) || "You";
+    saveState();
+    publishRoomState();
+  });
+  document.getElementById("profile-bio").addEventListener("input", (event) => {
+    state.profileBio = event.target.value.trim().slice(0, 180);
+    saveState();
+    publishRoomState();
+  });
+  document.getElementById("profile-avatar").addEventListener("change", (event) => {
+    state.profileAvatar = event.target.value;
+    saveState();
+    renderAvatarPreview();
+    publishRoomState();
+  });
+  document.getElementById("day-start-hour").addEventListener("change", (event) => {
+    state.dayStartHour = event.target.value === "6" ? 6 : 0;
+    applyAppearance();
+    saveState();
+    renderStats();
+    publishRoomState();
+  });
+  (typeof document.querySelectorAll === "function"
+    ? document.querySelectorAll("[data-theme]")
+    : []).forEach((button) => {
+    button.addEventListener("click", () => {
+      state.theme = button.dataset.theme;
+      applyAppearance();
+      saveState();
+      renderSettings();
+    });
+  });
+  document.getElementById("target-chapter-list").addEventListener("change", (event) => {
+    if (!event.target.dataset.targetId) return;
+    const selected = new Set(state.targetChapterIds || []);
+    if (event.target.checked) selected.add(event.target.dataset.targetId);
+    else selected.delete(event.target.dataset.targetId);
+    state.targetChapterIds = [...selected];
+    saveState();
+  });
   document.getElementById("google-sign-in").addEventListener("click", async () => {
     renderAccountStatus("Opening Google sign-in…");
     try {
@@ -1955,10 +2117,6 @@ function bindEvents() {
     if (activeRoom) document.getElementById("collaboration-modal").hidden = false;
     setCollaborationTab("notes");
   });
-  document.getElementById("open-chat").addEventListener("click", () => {
-    if (activeRoom) document.getElementById("collaboration-modal").hidden = false;
-    setCollaborationTab("chat");
-  });
   document.getElementById("room-stats-close").addEventListener("click", () => {
     document.getElementById("room-stats-modal").hidden = true;
   });
@@ -1972,18 +2130,12 @@ function bindEvents() {
   document.getElementById("history-close").addEventListener("click", () => {
     document.getElementById("history-modal").hidden = true;
   });
-  for (const modalId of ["room-stats-modal", "collaboration-modal", "history-modal", "chapter-editor-modal"]) {
+  for (const modalId of ["room-stats-modal", "collaboration-modal", "history-modal", "chapter-editor-modal", "settings-modal"]) {
     document.getElementById(modalId).addEventListener("click", (event) => {
       if (event.target === event.currentTarget) event.currentTarget.hidden = true;
     });
   }
 
-  document.getElementById("show-notes").addEventListener("click", () => {
-    setCollaborationTab("notes");
-  });
-  document.getElementById("show-chat").addEventListener("click", () => {
-    setCollaborationTab("chat");
-  });
   document.getElementById("note-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const input = document.getElementById("note-text");
@@ -2278,6 +2430,7 @@ renderChecklist();
 renderStats();
 renderMockList();
 renderTimer();
+applyAppearance();
 renderStorageNotice();
 updateCountdown();
 document.getElementById("sync-update").addEventListener("click", checkForAppUpdate);
