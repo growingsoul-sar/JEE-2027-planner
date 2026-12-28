@@ -35,6 +35,8 @@ body.theme-sunset {
 }
 
 .header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.notification-dot { display: inline-block; width: 8px; height: 8px; margin-left: 5px; border-radius: 50%; background: #ff5364; box-shadow: 0 0 8px rgb(255 83 100 / 55%); vertical-align: middle; }
+.notification-dot[hidden] { display: none; }
 .settings-button { margin-left: 0; }
 .settings-card { width: min(820px, 100%); }
 .friends-card { width: min(1040px, 100%); }
@@ -107,6 +109,8 @@ body.theme-sunset {
   accent-color: var(--green);
   filter: drop-shadow(0 0 4px rgb(156 255 114 / 55%));
 }
+.second-revision { display: inline-flex; align-items: center; gap: 5px; margin-top: 5px; color: var(--muted); font-size: 0.72rem; }
+.second-revision input { min-height: auto; accent-color: var(--accent); }
 
 .chapter-row.subject-physics:not(.completed) { border-left: 3px solid var(--physics); }
 .chapter-row.subject-chemistry:not(.completed) { border-left: 3px solid var(--chemistry); }
@@ -187,6 +191,7 @@ body.theme-sunset {
 .chapter-editor-wide { grid-column: 1 / -1; }
 .collaboration-tabs { margin-bottom: 12px; }
 .collaboration-tabs .active { border-color: var(--green); color: var(--green); }
+.collaboration-tabs [aria-pressed="true"] { border-color: var(--green); color: var(--green); }
 .collaboration-form { display: grid; gap: 7px; margin: 10px 0; }
 .collaboration-form label { color: var(--muted); font-size: 0.8rem; }
 .collaboration-form textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: var(--panel-2); color: var(--text); font: inherit; }
@@ -858,13 +863,6 @@ button.ghost {
   color: var(--physics);
   font-size: 0.76rem;
   font-weight: 650;
-}
-
-.reviewed-button {
-  min-height: 30px;
-  margin-top: 6px;
-  padding: 4px 8px;
-  font-size: 0.72rem;
 }
 
 .checks {

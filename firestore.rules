@@ -77,7 +77,11 @@ service cloud.firestore {
           && (!('profileAvatar' in request.resource.data)
             || request.resource.data.profileAvatar in ['avatar-1', 'avatar-2', 'avatar-3', 'avatar-4'])
           && (!('dayStartHour' in request.resource.data)
-            || request.resource.data.dayStartHour in [0, 6])
+            || (
+              request.resource.data.dayStartHour is number
+              && request.resource.data.dayStartHour >= 0
+              && request.resource.data.dayStartHour <= 23
+            ))
           && (!('studyHistory' in request.resource.data)
             || request.resource.data.studyHistory is map)
           && (!('mockHistory' in request.resource.data)

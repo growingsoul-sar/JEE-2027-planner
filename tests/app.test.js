@@ -106,7 +106,7 @@ class FakeElement {
 
   fire(type, event = {}) {
     for (const callback of this.listeners[type] || []) {
-      callback({ target: this, preventDefault() {}, ...event });
+      callback({ target: this, currentTarget: this, preventDefault() {}, ...event });
     }
   }
 }
@@ -183,7 +183,11 @@ function createPlanner({ firebase, storageData, navigator: navigatorMock = {} } 
   const document = {
     body: new FakeElement("body"),
     getElementById(id) {
-      if (!elements.has(id)) elements.set(id, new FakeElement());
+        if (!elements.has(id)) {
+          const element = new FakeElement();
+          if (id === "collaboration-modal") element.hidden = true;
+          elements.set(id, element);
+        }
       return elements.get(id);
     },
     createElement(tag) {
@@ -415,6 +419,26 @@ test("daily goal input is in hours while study logs remain minute-accurate", () 
   assert.equal(planner.getElement("daily-goal").value, "7.5");
 });
 
+test("daily reset supports any minute of the day in India Standard Time", () => {
+  const planner = createPlanner();
+  const input = planner.getElement("day-start-time");
+  input.value = "09:15";
+  input.fire("change");
+  assert.equal(planner.evaluate("state.dayStartTime"), "09:15");
+  assert.equal(
+    planner.evaluate('todayKey(new Date("2026-12-28T03:44:00Z"))'),
+    "2026-12-27"
+  );
+  assert.equal(
+    planner.evaluate('todayKey(new Date("2026-12-28T03:45:00Z"))'),
+    "2026-12-28"
+  );
+  const legacy = createPlanner({
+    storageData: { jee2027_tracker_v2: JSON.stringify({ dayStartHour: 6, logs: {} }) }
+  });
+  assert.equal(legacy.evaluate("state.dayStartTime"), "06:00");
+});
+
 test("weekly summary graph and table use per-subject data and hour totals", () => {
   const planner = createPlanner();
   planner.evaluate(`state.logs[todayKey()] = {
@@ -432,18 +456,18 @@ test("weekly summary graph and table use per-subject data and hour totals", () =
 
 test("checklist totals and subject counts follow added and removed chapters", async () => {
   const planner = createPlanner();
-  assert.equal(planner.getElement("overall-count").textContent, "0 / 92 items");
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 46 chapters");
   planner.getElement("chapter-name").value = "Custom practice";
   planner.getElement("chapter-subject").value = "Physics";
   planner.getElement("chapter-tier").value = "2";
   planner.getElement("chapter-form").fire("submit");
 
-  assert.equal(planner.getElement("overall-count").textContent, "0 / 94 items");
-  assert.equal(planner.getElement("subject-metrics").children[0].children[1].textContent, "0 / 36");
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 47 chapters");
+  assert.equal(planner.getElement("subject-metrics").children[0].children[1].textContent, "0 / 18 chapters");
 
   await planner.evaluate("removeChapter(state.customChapters[0].id)");
-  assert.equal(planner.getElement("overall-count").textContent, "0 / 92 items");
-  assert.equal(planner.getElement("subject-metrics").children[0].children[1].textContent, "0 / 34");
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 46 chapters");
+  assert.equal(planner.getElement("subject-metrics").children[0].children[1].textContent, "0 / 17 chapters");
 });
 
 test("built-in chapters can be edited with optional checklist tasks saved to the account", () => {
@@ -461,14 +485,28 @@ test("built-in chapters can be edited with optional checklist tasks saved to the
 
   assert.equal(planner.evaluate('getChapters().find((chapter) => chapter.id === "p1-1").name'), "Electricity practice");
   assert.equal(planner.evaluate('getChapters().find((chapter) => chapter.id === "p1-1").subject'), "Chemistry");
-  assert.equal(planner.getElement("overall-count").textContent, "0 / 94 items");
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 46 chapters");
   const taskId = planner.evaluate('state.chapterOverrides["p1-1"].tasks[0].id');
   const taskCheckbox = new FakeInput();
   taskCheckbox.type = "checkbox";
   taskCheckbox.dataset = { id: "p1-1", field: "task", taskId };
   taskCheckbox.checked = true;
   planner.getElement("checklist-container").fire("change", { target: taskCheckbox });
-  assert.equal(planner.getElement("overall-count").textContent, "1 / 94 items");
+  assert.equal(planner.getElement("overall-count").textContent, "0 / 46 chapters");
+  for (const field of ["rev", "pyq"]) {
+    const checkbox = new FakeInput();
+    checkbox.type = "checkbox";
+    checkbox.dataset = { id: "p1-1", field };
+    checkbox.checked = true;
+    planner.getElement("checklist-container").fire("change", { target: checkbox });
+  }
+  const secondTaskId = planner.evaluate('state.chapterOverrides["p1-1"].tasks[1].id');
+  const secondTask = new FakeInput();
+  secondTask.type = "checkbox";
+  secondTask.dataset = { id: "p1-1", field: "task", taskId: secondTaskId };
+  secondTask.checked = true;
+  planner.getElement("checklist-container").fire("change", { target: secondTask });
+  assert.equal(planner.getElement("overall-count").textContent, "1 / 46 chapters");
 
   const restored = createPlanner({
     storageData: { jee2027_tracker_v2: planner.storage.get("jee2027_tracker_v2") }
@@ -522,18 +560,33 @@ test("calendar rollover creates a new daily goal record without replacing histor
   assert.equal(planner.evaluate("Object.keys(state.logs).length"), 2);
 });
 
-test("completing a revision schedules a seven-day reminder", () => {
+test("a complete chapter gets a target-capped revision date and separate second-revision mark", () => {
   const planner = createPlanner();
+  planner.evaluate("state.examDate = addDays(todayKey(), 3)");
   const checklist = planner.elements.get("checklist-container");
   const checkbox = new FakeInput();
   checkbox.type = "checkbox";
   checkbox.dataset = { id: "p1-1", field: "rev" };
   checkbox.checked = true;
   checklist.fire("change", { target: checkbox });
+  assert.equal(planner.evaluate("state.reviewDue['p1-1']"), undefined);
+  const pyq = new FakeInput();
+  pyq.type = "checkbox";
+  pyq.dataset = { id: "p1-1", field: "pyq" };
+  pyq.checked = true;
+  checklist.fire("change", { target: pyq });
   assert.equal(
     planner.evaluate("state.reviewDue['p1-1']"),
-    planner.evaluate("addDays(todayKey(), 7)")
+    planner.evaluate("state.examDate")
   );
+  const beforeSecondRevision = planner.getElement("overall-count").textContent;
+  const secondRevision = new FakeInput();
+  secondRevision.type = "checkbox";
+  secondRevision.dataset = { id: "p1-1", field: "secondRev" };
+  secondRevision.checked = true;
+  checklist.fire("change", { target: secondRevision });
+  assert.equal(planner.evaluate("state.progress['p1-1'].secondRev"), true);
+  assert.equal(planner.getElement("overall-count").textContent, beforeSecondRevision);
   const pyqCount = new FakeInput();
   pyqCount.type = "number";
   pyqCount.dataset = { id: "p1-1", field: "pyqCount" };
@@ -697,6 +750,34 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
   );
   owner.getElement("open-friends").fire("click");
   assert.equal(owner.getElement("friends-modal").hidden, false);
+});
+
+test("room unread indicators clear when the matching chat or poll feed is viewed", async () => {
+  const backend = createFirestoreBackend();
+  const owner = createPlanner({ firebase: backend.createFirebaseSdk("unread-owner") });
+  owner.getElement("create-room").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const roomCode = owner.evaluate("activeRoom");
+  const friend = createPlanner({ firebase: backend.createFirebaseSdk("unread-friend") });
+  await friend.evaluate(`connectRoom("${roomCode}")`);
+  await owner.evaluate('sendRoomPost("chat", "New study message")');
+  await owner.evaluate('sendRoomPost("poll", "New practice poll", ["Vectors", "Mechanics"])');
+
+  assert.equal(friend.getElement("friend-notification").hidden, false);
+  assert.equal(friend.getElement("room-post-notification").hidden, false);
+  friend.getElement("open-notes").fire("click");
+  assert.equal(friend.getElement("chat-notification").hidden, true);
+  assert.equal(friend.getElement("poll-notification").hidden, false);
+  assert.equal(friend.getElement("room-post-notification").hidden, false);
+
+  friend.getElement("collab-tab-poll").fire("click");
+  assert.equal(friend.getElement("poll-notification").hidden, true);
+  assert.equal(friend.getElement("friend-notification").hidden, true);
+  assert.equal(friend.getElement("room-post-notification").hidden, true);
+  assert.equal(
+    JSON.parse(friend.storage.get("jee2027_tracker_v2")).readPostIds.length,
+    2
+  );
 });
 
 test("friends rooms support five invited friends and block additional members", async () => {

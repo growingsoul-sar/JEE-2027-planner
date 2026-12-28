@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "jee-planner-";
-const CACHE_NAME = "jee-planner-v7";
+const CACHE_NAME = "jee-planner-v8";
 const APP_FILES = [
   "./",
   "./index.html",

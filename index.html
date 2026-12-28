@@ -20,7 +20,8 @@
       </div>
       <div class="header-actions">
         <button type="button" class="btn ghost" id="open-friends" aria-haspopup="dialog">
-          Friends <span id="friend-presence">☕ Invite a friend</span>
+          Friends <span id="friend-notification" class="notification-dot" aria-label="New room messages or polls" hidden></span>
+          <span id="friend-presence">☕ Invite a friend</span>
         </button>
         <button type="button" class="btn ghost settings-button" id="open-settings">Settings</button>
       </div>
@@ -55,7 +56,7 @@
             <p class="eyebrow">CHECKLIST</p>
             <h2>Syllabus progress</h2>
           </div>
-          <span class="pill" id="overall-count">0 / 92 items</span>
+          <span class="pill" id="overall-count">0 / 46 chapters</span>
           <span class="pill" id="overall-pct">0%</span>
         </div>
         <div class="bar" role="progressbar" aria-label="Overall syllabus progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="overall-progress">
@@ -167,7 +168,7 @@
           <button type="button" class="btn ghost" id="reset-all">Reset my data</button>
         </div>
       </div>
-      <p class="hint">Edit any chapter's name, subject, tier, checklist labels, and notes. Add optional checklist items such as module questions; edits made in a shared room sync to both members. Completing the revision item schedules a reminder in 7 days. Hiding built-in chapters affects only your checklist. Tiers are a planning aid, not an official ranking.</p>
+      <p class="hint">Edit any chapter's name, subject, tier, checklist labels, and notes. A chapter counts as complete only when every checklist field is checked; optional checklist items such as module questions are included. A completed chapter gets a revision date, capped by your planning target date. Hiding built-in chapters affects only your checklist.</p>
       <details class="chapter-manager">
         <summary>Add a chapter</summary>
         <form id="chapter-form" class="chapter-form">
@@ -295,7 +296,9 @@
           <button type="button" class="btn" id="join-room">Join room</button>
           <button type="button" class="btn" id="copy-invite" disabled>Copy invite link</button>
           <button type="button" class="btn ghost" id="leave-room" hidden>Leave room</button>
-          <button type="button" class="btn" id="open-notes" disabled>Shared notes, polls & chat</button>
+          <button type="button" class="btn" id="open-notes" disabled>
+            Shared notes, polls & chat <span id="room-post-notification" class="notification-dot" aria-label="New messages or polls" hidden></span>
+          </button>
         </div>
         <div class="row wrap friends-room-meta">
           <span class="connection-status" id="connection-status" role="status">Room sync not configured</span>
@@ -383,6 +386,15 @@
             <button type="submit" class="btn primary">Send</button>
           </form>
         </section>
+        <nav class="collaboration-tabs" aria-label="Shared posts">
+          <button type="button" class="btn ghost" id="collab-tab-all" data-collaboration-tab="all" aria-pressed="false">All</button>
+          <button type="button" class="btn ghost" id="collab-tab-poll" data-collaboration-tab="poll" aria-pressed="false">
+            Polls <span id="poll-notification" class="notification-dot" aria-label="New polls" hidden></span>
+          </button>
+          <button type="button" class="btn ghost" id="collab-tab-chat" data-collaboration-tab="chat" aria-pressed="true">
+            Chat <span id="chat-notification" class="notification-dot" aria-label="New chat messages" hidden></span>
+          </button>
+        </nav>
         <div id="collaboration-feed" class="collaboration-feed" aria-live="polite"></div>
         <p id="collaboration-status" class="hint" role="status"></p>
       </section>
@@ -439,12 +451,9 @@
           <section class="settings-section">
             <p class="eyebrow">DAILY RESET</p>
             <label>My study day starts at
-              <select id="day-start-hour">
-                <option value="0">12:00 AM (midnight)</option>
-                <option value="6">6:00 AM</option>
-              </select>
+              <input id="day-start-time" type="time" value="00:00" />
             </label>
-            <p class="hint">Your study log rolls to a new day 24 hours after the chosen start time.</p>
+            <p class="hint">Choose any time; your study log starts a new day at that time in India Standard Time.</p>
             <p class="eyebrow">THEME</p>
             <div class="theme-picker" role="radiogroup" aria-label="Theme">
               <button type="button" class="theme-choice theme-midnight" data-theme="midnight" role="radio">Midnight</button>
