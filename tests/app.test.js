@@ -775,21 +775,22 @@ test("profile audio is size-limited, shared in the room, and playable from a fri
   input.fire("change");
   assert.match(owner.getElement("profile-audio-message").textContent, /Choose an MP3/);
   assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`), false);
+  const encodedAudio = `data:audio/mpeg;base64,${"A".repeat(955736)}`;
   input.files = [{
     name: "too-large.mp3",
     type: "audio/mpeg",
-    size: 256 * 1024 + 1,
+    size: 700 * 1024 + 1,
     dataUrl: "data:audio/mpeg;base64,SGVsbG8="
   }];
   input.fire("change");
-  assert.match(owner.getElement("profile-audio-message").textContent, /256 KB/);
+  assert.match(owner.getElement("profile-audio-message").textContent, /700 KB/);
   assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`), false);
 
   input.files = [{
     name: "Focus clip.mp3",
     type: "audio/mpeg",
-    size: 64,
-    dataUrl: "data:audio/mpeg;base64,SGVsbG8="
+    size: 700 * 1024,
+    dataUrl: encodedAudio
   }];
   input.fire("change");
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -816,7 +817,9 @@ test("profile audio is size-limited, shared in the room, and playable from a fri
   assert.ok(avatarButton);
   avatarButton.fire("click");
   await Promise.resolve();
-  assert.deepEqual(FakeAudio.played, ["data:audio/mpeg;base64,SGVsbG8="]);
+  assert.equal(FakeAudio.played.length, 1);
+  assert.equal(FakeAudio.played[0].length, encodedAudio.length);
+  assert.equal(FakeAudio.played[0].slice(-24), encodedAudio.slice(-24));
 
   owner.getElement("profile-audio-remove-1").fire("click");
   await new Promise((resolve) => setTimeout(resolve, 30));

@@ -163,7 +163,7 @@ service cloud.firestore {
                 'audio/ogg', 'audio/webm', 'audio/aac'
               ]
               && request.resource.data.dataUrl is string
-              && request.resource.data.dataUrl.size() <= 349600
+              && request.resource.data.dataUrl.size() <= 960000
               && request.resource.data.dataUrl.matches(
                 'data:audio/(mpeg|mp4|wav|x-wav|ogg|webm|aac);base64,[A-Za-z0-9+/=]+'
               )
