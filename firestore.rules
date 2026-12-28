@@ -28,10 +28,12 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
       allow update: if signedIn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
+        && request.resource.data.memberUids.size() <= 6
+        && request.resource.data.memberUids.toSet().size() == request.resource.data.memberUids.size()
         && (
           (
-            resource.data.memberUids.size() == 1
-            && request.resource.data.memberUids.size() == 2
+            resource.data.memberUids.size() < 6
+            && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
             && request.resource.data.memberUids.hasAll(resource.data.memberUids)
             && request.auth.uid in request.resource.data.memberUids
             && !(request.auth.uid in resource.data.memberUids)
@@ -64,7 +66,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly([
             'name', 'pct', 'tierOne', 'pyqsAttempted', 'subjectProgress',
             'date', 'minsToday', 'subjectMinutes', 'latestMock', 'chapterProgress', 'updatedAt',
-            'profileBio', 'profileAvatar', 'dayStartHour', 'studyHistory'
+            'profileBio', 'profileAvatar', 'dayStartHour', 'studyHistory',
+            'isStudying', 'timerSubject', 'focusTargets', 'mockHistory'
           ])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
@@ -77,6 +80,17 @@ service cloud.firestore {
             || request.resource.data.dayStartHour in [0, 6])
           && (!('studyHistory' in request.resource.data)
             || request.resource.data.studyHistory is map)
+          && (!('mockHistory' in request.resource.data)
+            || request.resource.data.mockHistory is list)
+          && (!('isStudying' in request.resource.data)
+            || request.resource.data.isStudying is bool)
+          && (!('timerSubject' in request.resource.data)
+            || request.resource.data.timerSubject in ['Physics', 'Chemistry', 'Maths'])
+          && (!('focusTargets' in request.resource.data)
+            || (
+              request.resource.data.focusTargets is list
+              && request.resource.data.focusTargets.size() <= 50
+            ))
           && request.resource.data.pct is number
           && request.resource.data.pct >= 0
           && request.resource.data.pct <= 100

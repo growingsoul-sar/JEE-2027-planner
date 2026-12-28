@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#334b3e"/><stop offset="1" stop-color="#8ca85e"/></linearGradient>
+    <linearGradient id="shirt" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffc66e"/><stop offset="1" stop-color="#ee805e"/></linearGradient>
+  </defs>
+  <circle cx="48" cy="48" r="46" fill="url(#bg)"/>
+  <path d="M48 9 52 19 63 20 55 27 57 38 48 32 39 38 41 27 33 20 44 19Z" fill="#f7e58c"/>
+  <path d="M16 83c3-17 15-26 32-26s29 9 32 26" fill="url(#shirt)"/>
+  <path d="M31 42c0-14 7-23 18-23s18 9 18 23v8c0 12-8 20-18 20s-18-8-18-20Z" fill="#e6aa7c"/>
+  <path d="M29 45c-3-18 6-29 21-29 13 0 21 10 18 29l-5-5-3-11c-8 8-18 11-31 11Z" fill="#4a2e25"/>
+  <circle cx="42" cy="48" r="2" fill="#30231f"/><circle cx="56" cy="48" r="2" fill="#30231f"/>
+  <path d="M44 58c3 2 6 2 9 0" fill="none" stroke="#9f5450" stroke-width="2" stroke-linecap="round"/>
+  <path d="M37 47h10m4 0h10m-14 0h4" stroke="#253d48" stroke-width="2.5" fill="none"/>
+  <circle cx="42" cy="48" r="5" fill="none" stroke="#253d48" stroke-width="2"/><circle cx="56" cy="48" r="5" fill="none" stroke="#253d48" stroke-width="2"/>
+</svg>

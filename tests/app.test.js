@@ -583,6 +583,93 @@ test("one friend creates a Firestore room and checklist changes sync to the othe
     owner.evaluate("collaborationPosts.some((post) => post.type === 'poll')"),
     false
   );
-  owner.getElement("open-room-stats").fire("click");
-  assert.equal(owner.getElement("room-stats-modal").hidden, false);
+  owner.getElement("open-friends").fire("click");
+  assert.equal(owner.getElement("friends-modal").hidden, false);
+});
+
+test("friends rooms support five invited friends and block additional members", async () => {
+  const backend = createFirestoreBackend();
+  const owner = createPlanner({ firebase: backend.createFirebaseSdk("room-owner") });
+  owner.getElement("create-room").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const roomCode = owner.evaluate("activeRoom");
+
+  for (let index = 1; index <= 5; index++) {
+    const friend = createPlanner({ firebase: backend.createFirebaseSdk(`room-friend-${index}`) });
+    await friend.evaluate(`connectRoom("${roomCode}")`);
+  }
+  assert.equal(backend.documents.get(`studyRooms/${roomCode}`).memberUids.length, 6);
+
+  const extraFriend = createPlanner({ firebase: backend.createFirebaseSdk("room-friend-extra") });
+  await extraFriend.evaluate(`connectRoom("${roomCode}")`);
+  assert.match(extraFriend.getElement("connection-status").textContent, /six members/);
+  assert.equal(backend.documents.get(`studyRooms/${roomCode}`).memberUids.length, 6);
+});
+
+test("focus targets are private per-member checklists but visible to friends; timer presence syncs", async () => {
+  const backend = createFirestoreBackend();
+  const owner = createPlanner({ firebase: backend.createFirebaseSdk("focus-owner") });
+  owner.getElement("create-room").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const roomCode = owner.evaluate("activeRoom");
+  const friend = createPlanner({ firebase: backend.createFirebaseSdk("focus-friend") });
+  await friend.evaluate(`connectRoom("${roomCode}")`);
+  owner.evaluate(`state.mocks.push({
+    date: "2026-12-27",
+    score: 180,
+    total: 300,
+    correct: null,
+    incorrect: null,
+    note: "Review mechanics"
+  }); publishRoomState()`);
+
+  owner.getElement("open-friends").fire("click");
+  assert.equal(owner.getElement("friends-modal").hidden, false);
+  owner.getElement("focus-target-chapter").value = "p1-1";
+  owner.getElement("add-focus-target").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const ownTarget = backend.documents.get(`studyRooms/${roomCode}/members/focus-owner`).focusTargets[0];
+  assert.equal(ownTarget.text, "Current Electricity");
+  assert.equal(friend.evaluate("roomMembers['focus-owner'].focusTargets[0].completed"), false);
+  assert.equal(friend.evaluate("roomMembers['focus-owner'].mockHistory[0].note"), "Review mechanics");
+
+  const checkbox = new FakeInput();
+  checkbox.type = "checkbox";
+  checkbox.dataset = { focusTarget: ownTarget.id };
+  checkbox.checked = true;
+  owner.getElement("my-focus-targets").fire("change", { target: checkbox });
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  assert.equal(friend.evaluate("roomMembers['focus-owner'].focusTargets[0].completed"), true);
+  assert.equal(friend.evaluate("state.focusTargets.length"), 0);
+
+  owner.getElement("timer-toggle").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  assert.equal(friend.evaluate("roomMembers['focus-owner'].isStudying"), true);
+  owner.getElement("timer-toggle").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  assert.equal(friend.evaluate("roomMembers['focus-owner'].isStudying"), false);
+
+  friend.getElement("focus-target-custom").value = "Review weak points";
+  friend.getElement("add-focus-target").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const friendTarget = friend.evaluate("state.focusTargets[0].text");
+  await friend.evaluate("leaveRoom()");
+  assert.equal(backend.documents.get(`studyRooms/${roomCode}/members/focus-friend`).focusTargets[0].text, friendTarget);
+  assert.equal(owner.evaluate("roomMemberUids.includes('focus-friend')"), false);
+  await friend.evaluate(`connectRoom("${roomCode}")`);
+  assert.equal(friend.evaluate("state.focusTargets[0].text"), friendTarget);
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  assert.equal(owner.evaluate("roomMemberUids.includes('focus-friend')"), true);
+});
+
+test("old settings chapter targets migrate into the new focus target list and avatars use illustrations", () => {
+  const planner = createPlanner({
+    storageData: {
+      jee2027_tracker_v2: JSON.stringify({ targetChapterIds: ["p1-1"] })
+    }
+  });
+  assert.equal(planner.evaluate("state.focusTargets[0].text"), "Current Electricity");
+  assert.equal(planner.evaluate("state.focusTargets[0].completed"), false);
+  planner.evaluate("renderSettings()");
+  assert.match(planner.getElement("profile-avatar-preview").children[0].src, /avatars\/aurora\.svg$/);
 });

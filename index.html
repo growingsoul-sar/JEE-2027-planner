@@ -18,7 +18,12 @@
         <h1>JEE 2027 Study Planner</h1>
         <p class="subtitle">Small, steady sessions beat last-minute marathons. Plan, practise, review, repeat.</p>
       </div>
-      <button type="button" class="btn ghost settings-button" id="open-settings">Settings</button>
+      <div class="header-actions">
+        <button type="button" class="btn ghost" id="open-friends" aria-haspopup="dialog">
+          Friends <span id="friend-presence">☕ Invite a friend</span>
+        </button>
+        <button type="button" class="btn ghost settings-button" id="open-settings">Settings</button>
+      </div>
       <div class="countdown-wrap">
         <label for="exam-date">Planning target (edit when dates are official)</label>
         <input id="exam-date" type="date" />
@@ -91,33 +96,6 @@
           <button type="button" class="btn ghost clear-today" id="clear-today">Clear today's study log</button>
         </div>
       </article>
-    </section>
-
-    <section class="card" aria-labelledby="room-heading">
-      <div class="card-head wrap">
-        <div>
-          <p class="eyebrow">JUST YOUR STUDY PARTNER</p>
-          <h2 id="room-heading">Shared study room</h2>
-        </div>
-        <span class="connection-status" id="connection-status" role="status">Room sync not configured</span>
-      </div>
-      <p class="section-intro">Create a room and share its six-character code or link. Room stats, notes, polls, and chat stay tucked away until you open them.</p>
-      <div class="row wrap room-controls">
-        <label class="sr-only" for="user-name">Your name</label>
-        <input id="user-name" type="text" placeholder="Your name" maxlength="24" autocomplete="name" />
-        <button type="button" class="btn primary" id="create-room">Create room</button>
-        <label class="sr-only" for="room-code">Room invite code</label>
-        <input id="room-code" type="text" placeholder="6-character invite code" maxlength="6" autocomplete="off" />
-        <button type="button" class="btn" id="join-room">Join room</button>
-        <button type="button" class="btn" id="copy-invite" disabled>Copy invite link</button>
-        <button type="button" class="btn ghost" id="leave-room" hidden>Leave room</button>
-        <button type="button" class="btn" id="open-room-stats" disabled>Room progress</button>
-        <button type="button" class="btn" id="open-notes" disabled>Shared room</button>
-      </div>
-      <div id="room-invite" class="room-invite" hidden>
-        <label for="invite-url">Invite link (share privately)</label>
-        <input id="invite-url" type="text" readonly />
-      </div>
     </section>
 
     <section class="grid-2" aria-label="Study history and mock tests">
@@ -301,15 +279,59 @@
       </section>
     </div>
 
-    <div class="modal-backdrop" id="room-stats-modal" role="dialog" aria-modal="true" aria-labelledby="room-stats-title" hidden>
-      <section class="modal-card">
+    <div class="modal-backdrop" id="friends-modal" role="dialog" aria-modal="true" aria-labelledby="friends-title" hidden>
+      <section class="modal-card friends-card">
         <div class="card-head">
-          <h2 id="room-stats-title">Shared room progress</h2>
-          <button type="button" class="btn ghost modal-close" id="room-stats-close" aria-label="Close room progress">Close</button>
+          <div>
+            <p class="eyebrow">STUDY TOGETHER</p>
+            <h2 id="friends-title">Friends room</h2>
+          </div>
+          <button type="button" class="btn ghost modal-close" id="friends-close" aria-label="Close friends">Close</button>
         </div>
-        <div class="compare-grid" id="members-list" aria-live="polite">
-          <div class="empty-state">Create a room to invite your study partner.</div>
+        <div class="row wrap room-controls">
+          <button type="button" class="btn primary" id="create-room">Create friends room</button>
+          <label class="sr-only" for="room-code">Room invite code</label>
+          <input id="room-code" type="text" placeholder="6-character invite code" maxlength="6" autocomplete="off" />
+          <button type="button" class="btn" id="join-room">Join room</button>
+          <button type="button" class="btn" id="copy-invite" disabled>Copy invite link</button>
+          <button type="button" class="btn ghost" id="leave-room" hidden>Leave room</button>
+          <button type="button" class="btn" id="open-notes" disabled>Shared notes, polls & chat</button>
         </div>
+        <div class="row wrap friends-room-meta">
+          <span class="connection-status" id="connection-status" role="status">Room sync not configured</span>
+          <div id="room-invite" class="room-invite" hidden>
+            <label for="invite-url">Invite link (share privately with up to five friends)</label>
+            <input id="invite-url" type="text" readonly />
+          </div>
+        </div>
+        <section class="settings-section">
+          <p class="eyebrow">YOUR FOCUS TARGETS</p>
+          <p class="hint">Add a syllabus chapter or type a topic. Friends can see your list and progress, but only you can check off your targets.</p>
+          <div class="row wrap focus-target-form">
+            <label for="focus-target-chapter">Choose a chapter</label>
+            <select id="focus-target-chapter">
+              <option value="">Choose from your chapter list…</option>
+            </select>
+            <span class="muted">or</span>
+            <label class="sr-only" for="focus-target-custom">Custom chapter or topic</label>
+            <input id="focus-target-custom" type="text" maxlength="120" placeholder="Type a chapter or topic" />
+            <button type="button" class="btn primary" id="add-focus-target">Add target</button>
+          </div>
+          <div id="my-focus-targets" class="focus-target-list"></div>
+          <p id="focus-target-status" class="hint" role="status"></p>
+        </section>
+        <section class="friends-comparison">
+          <div class="card-head wrap">
+            <div>
+              <p class="eyebrow">ROOM COMPARISON</p>
+              <h3>Progress and full history</h3>
+            </div>
+            <span class="pill" id="friends-count">0 / 6 members</span>
+          </div>
+          <div class="compare-grid" id="members-list" aria-live="polite">
+            <div class="empty-state">Create a room or join with a friend's invite code.</div>
+          </div>
+        </section>
       </section>
     </div>
 
@@ -406,11 +428,6 @@
               <button type="button" class="theme-choice theme-ocean" data-theme="ocean" role="radio">Ocean</button>
               <button type="button" class="theme-choice theme-sunset" data-theme="sunset" role="radio">Sunset</button>
             </div>
-          </section>
-          <section class="settings-section settings-wide">
-            <p class="eyebrow">MY TARGETS</p>
-            <p class="hint">Choose chapters for your personal target list. You can still add custom chapters in the checklist section.</p>
-            <div id="target-chapter-list" class="target-chapter-list"></div>
           </section>
           <section class="settings-section settings-wide">
             <p class="eyebrow">YOUR ACCOUNT</p>

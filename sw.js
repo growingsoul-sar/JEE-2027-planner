@@ -1,4 +1,4 @@
-const CACHE_NAME = "jee-planner-v4";
+const CACHE_NAME = "jee-planner-v5";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -6,7 +6,11 @@ const APP_FILES = [
   "./app.js",
   "./firebase-config.js",
   "./manifest.webmanifest",
-  "./icon.svg?v=4"
+  "./icon.svg?v=4",
+  "./avatars/aurora.svg",
+  "./avatars/orbit.svg",
+  "./avatars/focus.svg",
+  "./avatars/mountain.svg"
 ];
 
 self.addEventListener("install", (event) => {
