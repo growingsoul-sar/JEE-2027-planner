@@ -45,6 +45,15 @@ body.theme-sunset {
 .profile-avatar-preview, .member-avatar { width: 64px; height: 64px; display: block; border-radius: 50%; border: 2px solid var(--accent); background: var(--panel); overflow: hidden; }
 .profile-avatar-image { width: 100%; height: 100%; display: block; object-fit: cover; }
 .member-avatar { width: 52px; height: 52px; flex: 0 0 52px; }
+.member-avatar-control { width: 52px; height: 52px; flex: 0 0 52px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.member-avatar-control .member-avatar { width: 100%; height: 100%; }
+.profile-audio-slots, .member-profile-audio { display: grid; gap: 8px; margin-top: 8px; }
+.profile-audio-slot { display: grid; grid-template-columns: minmax(54px, auto) minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.profile-audio-slot input { min-width: 0; }
+.profile-audio-slot .hint { grid-column: 2; overflow-wrap: anywhere; }
+.profile-audio-slot button { grid-column: 3; grid-row: 1 / span 2; }
+.member-profile-audio { display: flex; flex-wrap: wrap; }
+.profile-audio-play { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .member-heading { display: flex; align-items: center; gap: 10px; }
 .member-heading .compare-title { flex: 1; }
 .member-focus-status { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 0.75rem; font-weight: 700; }
@@ -581,7 +590,7 @@ button.ghost {
 
 .compare-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 10px;
   margin-top: 12px;
 }

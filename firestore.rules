@@ -67,7 +67,7 @@ service cloud.firestore {
             'name', 'pct', 'tierOne', 'pyqsAttempted', 'subjectProgress',
             'date', 'minsToday', 'subjectMinutes', 'latestMock', 'chapterProgress', 'updatedAt',
             'profileBio', 'profileAvatar', 'dayStartHour', 'studyHistory',
-            'isStudying', 'timerSubject', 'focusTargets', 'mockHistory'
+            'isStudying', 'timerSubject', 'focusTargets', 'mockHistory', 'revision'
           ])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
@@ -84,6 +84,11 @@ service cloud.firestore {
             || request.resource.data.mockHistory is list)
           && (!('isStudying' in request.resource.data)
             || request.resource.data.isStudying is bool)
+          && (!('revision' in request.resource.data)
+            || (
+              request.resource.data.revision is number
+              && request.resource.data.revision >= 0
+            ))
           && (!('timerSubject' in request.resource.data)
             || request.resource.data.timerSubject in ['Physics', 'Chemistry', 'Maths'])
           && (!('focusTargets' in request.resource.data)
@@ -140,6 +145,40 @@ service cloud.firestore {
           && request.resource.data.chapterProgress.size() <= 200
           && request.resource.data.updatedAt == request.time;
         allow delete: if roomMember() && request.auth.uid == uid;
+
+        match /profileAudio/{slot} {
+          function roomMember() {
+            return signedIn()
+              && request.auth.uid in get(/databases/$(database)/documents/studyRooms/$(roomCode)).data.memberUids;
+          }
+
+          function validProfileAudio() {
+            return request.resource.data.keys().hasAll(['name', 'contentType', 'dataUrl', 'updatedAt'])
+              && request.resource.data.keys().hasOnly(['name', 'contentType', 'dataUrl', 'updatedAt'])
+              && request.resource.data.name is string
+              && request.resource.data.name.size() > 0
+              && request.resource.data.name.size() <= 80
+              && request.resource.data.contentType in [
+                'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/x-wav',
+                'audio/ogg', 'audio/webm', 'audio/aac'
+              ]
+              && request.resource.data.dataUrl is string
+              && request.resource.data.dataUrl.size() <= 349600
+              && request.resource.data.dataUrl.matches(
+                'data:audio/(mpeg|mp4|wav|x-wav|ogg|webm|aac);base64,[A-Za-z0-9+/=]+'
+              )
+              && request.resource.data.updatedAt == request.time;
+          }
+
+          allow get, list: if roomMember();
+          allow create, update: if roomMember()
+            && request.auth.uid == uid
+            && slot in ['1', '2', '3']
+            && validProfileAudio();
+          allow delete: if roomMember()
+            && request.auth.uid == uid
+            && slot in ['1', '2', '3'];
+        }
       }
 
       match /chapters/{chapterId} {

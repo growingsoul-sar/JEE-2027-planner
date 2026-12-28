@@ -8,6 +8,9 @@ const DEFAULT_EXAM_DATE = "2027-01-20";
 const SUBJECTS = ["Physics", "Chemistry", "Maths"];
 const MAX_ROOM_MEMBERS = 6;
 const MAX_FOCUS_TARGETS = 50;
+const MAX_PROFILE_AUDIO_BYTES = 256 * 1024;
+const MAX_PROFILE_AUDIO_DATA_URL_LENGTH = 349600;
+const PROFILE_AUDIO_TYPES = ["audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav", "audio/ogg", "audio/webm", "audio/aac"];
 const AVATAR_IMAGES = {
   "avatar-1": "avatars/aurora.svg",
   "avatar-2": "avatars/orbit.svg",
@@ -75,10 +78,14 @@ let firebaseReadyPromise = null;
 let activeRoom = null;
 let roomChapterOverrides = {};
 let roomMembers = {};
+let roomProfileAudio = {};
 let roomMemberUids = [];
+let roomMemberSignatures = {};
 let roomListeners = [];
+let roomAudioListeners = {};
 let publishTimeout = null;
 let heartbeatTimer = null;
+let currentProfileAudioPlayer = null;
 let roomOperationPending = false;
 let storageWarning = "";
 let accountStateReady = false;
@@ -89,6 +96,7 @@ let profileListener = null;
 let profileWriteTimeout = null;
 let collaborationPosts = [];
 let lastPlannerDate = todayKey();
+let roomStateRevision = Date.now();
 
 function todayKey(date = new Date()) {
   const startHour = preferredDayStartHour === 6 ? 6 : 0;
@@ -421,11 +429,110 @@ function renderSettings() {
   document.getElementById("profile-avatar").value = state.profileAvatar || "avatar-1";
   document.getElementById("day-start-hour").value = String(state.dayStartHour || 0);
   renderAvatarPreview();
+  renderProfileAudioControls();
   (document.querySelectorAll ? document.querySelectorAll("[data-theme]") : []).forEach((button) => {
     const active = button.dataset.theme === state.theme;
     button.classList.toggle("active", active);
     button.setAttribute("aria-checked", String(active));
   });
+}
+
+function renderProfileAudioControls() {
+  const ownClips = firebaseUser ? roomProfileAudio[firebaseUser.uid] || {} : {};
+  const canManageClips = Boolean(activeRoom && firebaseUser);
+  for (const slot of ["1", "2", "3"]) {
+    const fileInput = document.getElementById(`profile-audio-file-${slot}`);
+    const status = document.getElementById(`profile-audio-status-${slot}`);
+    const remove = document.getElementById(`profile-audio-remove-${slot}`);
+    const clip = ownClips[slot];
+    fileInput.disabled = !canManageClips;
+    status.textContent = clip ? `Shared: ${clip.name}` : "No clip uploaded";
+    remove.hidden = !clip;
+    remove.disabled = !canManageClips;
+  }
+  document.getElementById("profile-audio-message").textContent = canManageClips
+    ? "Room members can tap your avatar to play your first available clip, or choose another from your profile."
+    : "Join a friends room to add shared profile audio.";
+}
+
+function readProfileAudioFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("The selected audio file could not be read."));
+        return;
+      }
+      resolve(reader.result);
+    };
+    reader.onerror = () => reject(reader.error || new Error("The selected audio file could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function saveProfileAudio(slot, file) {
+  const message = document.getElementById("profile-audio-message");
+  const fileInput = document.getElementById(`profile-audio-file-${slot}`);
+  if (!activeRoom || !firebaseUser) {
+    message.textContent = "Join a friends room before uploading profile audio.";
+    fileInput.value = "";
+    return;
+  }
+  if (!PROFILE_AUDIO_TYPES.includes(file.type)) {
+    message.textContent = "Choose an MP3, WAV, OGG, AAC, MP4, or WebM audio file.";
+    fileInput.value = "";
+    return;
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_PROFILE_AUDIO_BYTES) {
+    message.textContent = "Each profile audio clip must be between 1 byte and 256 KB.";
+    fileInput.value = "";
+    return;
+  }
+  fileInput.disabled = true;
+  message.textContent = `Uploading ${file.name}…`;
+  try {
+    const dataUrl = await readProfileAudioFile(file);
+    if (dataUrl.length > MAX_PROFILE_AUDIO_DATA_URL_LENGTH || !dataUrl.startsWith(`data:${file.type};base64,`)) {
+      throw new Error("The selected audio file has an invalid or oversized encoding.");
+    }
+    await roomDocument().collection("members").doc(firebaseUser.uid).collection("profileAudio").doc(slot).set({
+      name: file.name.slice(0, 80),
+      contentType: file.type,
+      dataUrl,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    message.textContent = `${file.name} is now shared with your room.`;
+  } catch (error) {
+    message.textContent = `Could not upload profile audio: ${error.message}`;
+  } finally {
+    fileInput.value = "";
+    fileInput.disabled = !activeRoom || !firebaseUser;
+  }
+}
+
+async function removeProfileAudio(slot) {
+  if (!activeRoom || !firebaseUser) return;
+  const message = document.getElementById("profile-audio-message");
+  try {
+    await roomDocument().collection("members").doc(firebaseUser.uid).collection("profileAudio").doc(slot).delete();
+    message.textContent = `Clip ${slot} removed from your profile.`;
+  } catch (error) {
+    message.textContent = `Could not remove profile audio: ${error.message}`;
+  }
+}
+
+function playProfileAudio(uid, slot) {
+  const clip = roomProfileAudio[uid]?.[slot];
+  if (!clip || typeof clip.dataUrl !== "string") return;
+  if (typeof Audio !== "function") {
+    roomStatus("Audio playback is not supported in this browser.", true);
+    return;
+  }
+  if (currentProfileAudioPlayer) currentProfileAudioPlayer.pause();
+  currentProfileAudioPlayer = new Audio(clip.dataUrl);
+  currentProfileAudioPlayer.play()
+    .then(() => roomStatus(`Playing ${roomMembers[uid]?.name || "your friend's"} profile audio.`))
+    .catch((error) => roomStatus(`Could not play profile audio: ${error.message}`, true));
 }
 
 function renderAvatarPreview() {
@@ -1022,11 +1129,46 @@ function roomStatus(message, isError = false) {
 function cleanRoomListeners() {
   for (const unsubscribe of roomListeners) unsubscribe();
   roomListeners = [];
+  for (const unsubscribe of Object.values(roomAudioListeners)) unsubscribe();
+  roomAudioListeners = {};
+  roomProfileAudio = {};
+  if (currentProfileAudioPlayer) currentProfileAudioPlayer.pause();
+  currentProfileAudioPlayer = null;
   roomChapterOverrides = {};
   if (publishTimeout) clearTimeout(publishTimeout);
   publishTimeout = null;
   if (heartbeatTimer) clearInterval(heartbeatTimer);
   heartbeatTimer = null;
+}
+
+function syncRoomAudioListeners(roomRef) {
+  const currentUids = new Set(roomMemberUids);
+  for (const [uid, unsubscribe] of Object.entries(roomAudioListeners)) {
+    if (currentUids.has(uid)) continue;
+    unsubscribe();
+    delete roomAudioListeners[uid];
+    delete roomProfileAudio[uid];
+  }
+  for (const uid of currentUids) {
+    if (roomAudioListeners[uid]) continue;
+    roomAudioListeners[uid] = roomRef.collection("members").doc(uid).collection("profileAudio").onSnapshot((snapshot) => {
+      const clips = {};
+      for (const document of snapshot.docs) {
+        const clip = document.data();
+        if (["1", "2", "3"].includes(document.id)
+            && typeof clip?.name === "string"
+            && typeof clip?.dataUrl === "string"
+            && PROFILE_AUDIO_TYPES.includes(clip.contentType)
+            && clip.dataUrl.length <= MAX_PROFILE_AUDIO_DATA_URL_LENGTH
+            && clip.dataUrl.startsWith(`data:${clip.contentType};base64,`)) {
+          clips[document.id] = { name: clip.name.slice(0, 80), contentType: clip.contentType, dataUrl: clip.dataUrl };
+        }
+      }
+      roomProfileAudio[uid] = clips;
+      if (uid === firebaseUser?.uid) renderProfileAudioControls();
+      if (!renderUpdatedMember(uid)) renderFriendRoom();
+    }, (error) => roomStatus(`Profile audio sync failed: ${error.message}`, true));
+  }
 }
 
 function roomDocument(roomId = activeRoom) {
@@ -1106,6 +1248,7 @@ async function handleAccountState(user) {
     activeRoom = null;
     roomMembers = {};
     roomMemberUids = [];
+    roomMemberSignatures = {};
     collaborationPosts = [];
     renderAccountStatus("Sign in with Google to sync progress across devices.");
     renderFriendRoom();
@@ -1174,6 +1317,7 @@ async function signOut() {
 }
 
 function memberSnapshot() {
+  roomStateRevision = Math.max(Date.now(), roomStateRevision + 1);
   const log = getTodayLog();
   const mock = [...state.mocks].sort((a, b) => b.date.localeCompare(a.date))[0];
   const latestMock = mock ? {
@@ -1190,6 +1334,7 @@ function memberSnapshot() {
     return [subject, total ? Math.round((done / total) * 100) : 0];
   }));
   return {
+    revision: roomStateRevision,
     name: state.name || "Study partner",
     profileBio: state.profileBio || "",
     profileAvatar: state.profileAvatar || "avatar-1",
@@ -1233,6 +1378,15 @@ function publishRoomState() {
   }, 180);
 }
 
+function publishRoomHeartbeat() {
+  if (!activeRoom || !firebaseUser) return;
+  roomDocument().collection("members").doc(firebaseUser.uid).set({
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge: true })
+    .then(() => roomStatus("Live room synced"))
+    .catch((error) => roomStatus(`Room heartbeat failed: ${error.message}`, true));
+}
+
 function renderMyFocusTargets() {
   const list = document.getElementById("my-focus-targets");
   list.replaceChildren();
@@ -1271,6 +1425,20 @@ function memberIsStudying(member) {
   return member?.isStudying === true && Date.now() - updatedAt < 90000;
 }
 
+function memberIsOnline(member) {
+  const updatedAt = typeof member?.updatedAt?.toMillis === "function"
+    ? member.updatedAt.toMillis()
+    : Number(member?.updatedAt) || 0;
+  return Date.now() - updatedAt < 90000;
+}
+
+function memberViewSignature(member) {
+  if (Number.isFinite(member?.revision)) return `revision:${member.revision}`;
+  if (!member || typeof member !== "object") return "";
+  const { updatedAt, ...viewData } = member;
+  return JSON.stringify(viewData);
+}
+
 function updateFriendPresence() {
   if (!activeRoom || !firebaseUser) {
     document.getElementById("friend-presence").textContent = "☕ Invite a friend";
@@ -1292,14 +1460,59 @@ function updateFriendPresence() {
         ? `🔥 Studying${SUBJECTS.includes(member.timerSubject) ? ` · ${member.timerSubject}` : ""}`
         : "☕ On a break";
     });
+    document.querySelectorAll("[data-member-online]").forEach((status) => {
+      status.textContent = memberIsOnline(roomMembers[status.dataset.memberOnline])
+        ? "Online now"
+        : "Last shared progress saved";
+    });
   }
 }
 
-function appendMemberHistory(container, historyData) {
+function captureComparisonView(container) {
+  const openSections = new Set();
+  const scrollPositions = new Map();
+  if (typeof container.querySelectorAll === "function") {
+    container.querySelectorAll("[data-member-uid][data-member-section]").forEach((details) => {
+      if (details.open) openSections.add(`${details.dataset.memberUid}:${details.dataset.memberSection}`);
+    });
+    container.querySelectorAll(".friend-history[data-history-key]").forEach((history) => {
+      scrollPositions.set(history.dataset.historyKey, history.scrollTop);
+    });
+  }
+  const friendsCard = container.closest?.(".friends-card");
+  return { openSections, scrollPositions, cardScrollTop: friendsCard?.scrollTop || 0 };
+}
+
+function createMemberSection(uid, section, title, viewState, renderContent) {
+  const details = document.createElement("details");
+  details.className = "member-section";
+  details.dataset.memberUid = uid;
+  details.dataset.memberSection = section;
+  const summary = document.createElement("summary");
+  summary.textContent = title;
+  const content = document.createElement("div");
+  content.className = "member-section-content";
+  details.append(summary, content);
+  let rendered = false;
+  const renderIfOpen = () => {
+    if (!rendered && details.open) {
+      renderContent(content);
+      rendered = true;
+    }
+  };
+  details.addEventListener("toggle", renderIfOpen);
+  details.open = viewState.openSections.has(`${uid}:${section}`);
+  renderIfOpen();
+  return details;
+}
+
+function appendMemberHistory(container, historyData, uid, section, viewState) {
   const history = historyData && typeof historyData === "object" ? historyData : {};
   const entries = Object.entries(history).filter(([date]) => isIsoDate(date)).sort(([a], [b]) => b.localeCompare(a));
   const tableWrap = document.createElement("div");
   tableWrap.className = "table-scroll friend-history";
+  const historyKey = `${uid}:${section}`;
+  tableWrap.dataset.historyKey = historyKey;
   const table = document.createElement("table");
   table.className = "week-table member-chapters-table";
   table.innerHTML = "<thead><tr><th>Date</th><th>Studied</th><th>Physics</th><th>Chemistry</th><th>Maths</th><th>Goal</th><th>Status</th></tr></thead>";
@@ -1335,11 +1548,239 @@ function appendMemberHistory(container, historyData) {
   }
   table.append(tbody);
   tableWrap.append(table);
+  tableWrap.scrollTop = viewState.scrollPositions.get(historyKey) || 0;
   container.append(tableWrap);
+}
+
+function createMemberCard(uid, member, viewState) {
+  if (!member || typeof member !== "object") return null;
+  const box = document.createElement("article");
+  box.className = "compare-box";
+  box.dataset.memberCardUid = uid;
+  const heading = document.createElement("div");
+  heading.className = "member-heading";
+  const avatar = document.createElement("img");
+  avatar.className = "member-avatar";
+  avatar.src = AVATAR_IMAGES[member.profileAvatar] || AVATAR_IMAGES["avatar-1"];
+  avatar.alt = `${member.name || "Study partner"}'s avatar`;
+  const title = document.createElement("div");
+  title.className = "compare-title";
+  title.textContent = `${member.name || "Study partner"}${uid === firebaseUser.uid ? " (you)" : ""}`;
+  const clips = roomProfileAudio[uid] || {};
+  const availableClips = Object.entries(clips).sort(([a], [b]) => a.localeCompare(b));
+  if (availableClips.length) {
+    const avatarButton = document.createElement("button");
+    avatarButton.type = "button";
+    avatarButton.className = "member-avatar-control";
+    avatarButton.dataset.profileAudioAvatar = uid;
+    avatarButton.setAttribute("aria-label", `Play ${member.name || "your friend's"} profile audio`);
+    avatarButton.title = "Play profile audio";
+    avatarButton.append(avatar);
+    avatarButton.addEventListener("click", () => playProfileAudio(uid, availableClips[0][0]));
+    heading.append(avatarButton);
+  } else {
+    heading.append(avatar);
+  }
+  heading.append(title);
+  const studying = memberIsStudying(member);
+  const focusStatus = document.createElement("span");
+  focusStatus.className = `member-focus-status ${studying ? "studying" : "break"}`;
+  focusStatus.dataset.memberStatus = uid;
+  focusStatus.textContent = studying
+    ? `🔥 Studying${SUBJECTS.includes(member.timerSubject) ? ` · ${member.timerSubject}` : ""}`
+    : "☕ On a break";
+  heading.append(focusStatus);
+  box.append(heading);
+  if (availableClips.length) {
+    const clipButtons = document.createElement("div");
+    clipButtons.className = "member-profile-audio";
+    for (const [slot, clip] of availableClips) {
+      const playButton = document.createElement("button");
+      playButton.type = "button";
+      playButton.className = "btn ghost profile-audio-play";
+      playButton.dataset.profileAudioPlay = `${uid}:${slot}`;
+      playButton.textContent = `▶ ${clip.name}`;
+      playButton.title = `Play ${clip.name}`;
+      playButton.addEventListener("click", () => playProfileAudio(uid, slot));
+      clipButtons.append(playButton);
+    }
+    box.append(clipButtons);
+  }
+  if (member.profileBio) {
+    const bio = document.createElement("div");
+    bio.className = "member-presence";
+    bio.textContent = member.profileBio;
+    box.append(bio);
+  }
+  const stat = document.createElement("div");
+  stat.className = "compare-stat";
+  stat.textContent = `${Number(member.pct) || 0}% syllabus · ${Number(member.pyqsAttempted) || 0} PYQs · Tier 1 ${member.tierOne || "0/0"}`;
+  const online = document.createElement("div");
+  online.className = "member-presence";
+  online.dataset.memberOnline = uid;
+  online.textContent = memberIsOnline(member) ? "Online now" : "Last shared progress saved";
+  box.append(stat, online);
+  if (isIsoDate(member.date)) {
+    const today = document.createElement("div");
+    today.className = "member-presence";
+    today.textContent = `Today: ${formatStudyTime(member.date === todayKey() ? Number(member.minsToday) || 0 : 0)}`;
+    box.append(today);
+  }
+  if (member.subjectProgress && typeof member.subjectProgress === "object") {
+    const subjects = document.createElement("div");
+    subjects.className = "member-presence";
+    subjects.textContent = `Syllabus: ${SUBJECTS.map((subject) => `${subject} ${Number(member.subjectProgress[subject]) || 0}%`).join(" · ")}`;
+    box.append(subjects);
+  }
+  if (member.latestMock && member.latestMock.date) {
+    const mock = document.createElement("div");
+    mock.className = "member-mock";
+    const accuracy = Number.isFinite(member.latestMock.accuracy) ? ` · ${member.latestMock.accuracy}% accuracy` : "";
+    mock.textContent = `Latest mock (${member.latestMock.date}): ${member.latestMock.score}/${member.latestMock.total}${accuracy}`;
+    box.append(mock);
+  }
+  if (member.subjectMinutes && member.date === todayKey()) {
+    const subjects = document.createElement("div");
+    subjects.className = "member-presence";
+    subjects.textContent = SUBJECTS.map((subject) => `${subject} ${formatStudyTime(Number(member.subjectMinutes[subject]) || 0)}`).join(" · ");
+    box.append(subjects);
+  }
+
+  const targets = Array.isArray(member.focusTargets) ? member.focusTargets : [];
+  const targetsDone = targets.filter((target) => target?.completed === true).length;
+  box.append(createMemberSection(
+    uid,
+    "targets",
+    `Focus targets · ${targetsDone}/${targets.length} complete`,
+    viewState,
+    (content) => {
+      const targetList = document.createElement("ul");
+      targetList.className = "member-targets";
+      for (const target of targets) {
+        if (!target || typeof target.text !== "string") continue;
+        const item = document.createElement("li");
+        item.className = target.completed ? "target-done" : "";
+        item.textContent = `${target.completed ? "✓" : "○"} ${target.text}`;
+        targetList.append(item);
+      }
+      if (!targets.length) {
+        const item = document.createElement("li");
+        item.textContent = "No targets added yet.";
+        targetList.append(item);
+      }
+      content.append(targetList);
+    }
+  ));
+
+  if (Array.isArray(member.chapterProgress) && member.chapterProgress.length) {
+    box.append(createMemberSection(
+      uid,
+      "syllabus",
+      `Syllabus checklist · ${member.chapterProgress.length} chapters`,
+      viewState,
+      (content) => {
+        const table = document.createElement("table");
+        table.className = "member-chapters-table";
+        table.innerHTML = "<thead><tr><th>Subject</th><th>Chapter</th><th>Rev</th><th>PYQ</th><th>Tasks</th></tr></thead>";
+        const tbody = document.createElement("tbody");
+        for (const chapter of member.chapterProgress) {
+          if (!chapter || typeof chapter.name !== "string") continue;
+          const row = document.createElement("tr");
+          const taskDone = (chapter.tasks || []).filter((task) => chapter.tasksDone?.[task.id]).length;
+          const taskTotal = (chapter.tasks || []).length;
+          [
+            chapter.subject,
+            chapter.name,
+            chapter.rev ? "✓" : "—",
+            chapter.pyq ? `✓ (${Number(chapter.pyqCount) || 0})` : "—",
+            taskTotal ? `${taskDone}/${taskTotal}` : "—"
+          ].forEach((value, index) => {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            if (index >= 2 && value !== "—" && value !== "0/0") cell.className = "done";
+            row.append(cell);
+          });
+          tbody.append(row);
+        }
+        table.append(tbody);
+        content.append(table);
+      }
+    ));
+  }
+
+  const studyHistory = member.studyHistory || {};
+  box.append(createMemberSection(
+    uid,
+    "study-history",
+    `Full study history · ${Object.keys(studyHistory).length} days`,
+    viewState,
+    (content) => appendMemberHistory(content, studyHistory, uid, "study-history", viewState)
+  ));
+
+  const mocks = Array.isArray(member.mockHistory) ? member.mockHistory : [];
+  box.append(createMemberSection(
+    uid,
+    "mock-history",
+    `Full mock history · ${mocks.length} tests`,
+    viewState,
+    (content) => {
+      const mockWrap = document.createElement("div");
+      mockWrap.className = "table-scroll friend-history";
+      mockWrap.dataset.historyKey = `${uid}:mock-history`;
+      const mockTable = document.createElement("table");
+      mockTable.className = "week-table member-chapters-table";
+      mockTable.innerHTML = "<thead><tr><th>Date</th><th>Score</th><th>Result</th><th>Reflection</th></tr></thead>";
+      const mockBody = document.createElement("tbody");
+      if (!mocks.length) {
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 4;
+        cell.textContent = "No mock tests logged yet.";
+        row.append(cell);
+        mockBody.append(row);
+      }
+      [...mocks].sort((a, b) => String(b.date).localeCompare(String(a.date))).forEach((mock) => {
+        if (!mock || !isIsoDate(mock.date)) return;
+        const row = document.createElement("tr");
+        [
+          mock.date,
+          `${Number(mock.score) || 0} / ${Number(mock.total) || 0}`,
+          `${Number(mock.total) ? Math.round((Number(mock.score) / Number(mock.total)) * 100) : 0}%`,
+          typeof mock.note === "string" ? mock.note : ""
+        ].forEach((value) => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.append(cell);
+        });
+        mockBody.append(row);
+      });
+      mockTable.append(mockBody);
+      mockWrap.append(mockTable);
+      mockWrap.scrollTop = viewState.scrollPositions.get(`${uid}:mock-history`) || 0;
+      content.append(mockWrap);
+    }
+  ));
+  return box;
+}
+
+function renderUpdatedMember(uid) {
+  const list = document.getElementById("members-list");
+  const existing = Array.from(list.children).find((child) => child.dataset?.memberCardUid === uid);
+  if (!existing || !roomMembers[uid]) return false;
+  const viewState = captureComparisonView(existing);
+  const replacement = createMemberCard(uid, roomMembers[uid], viewState);
+  if (!replacement) return false;
+  existing.replaceWith(replacement);
+  const friendsCard = list.closest?.(".friends-card");
+  if (friendsCard) friendsCard.scrollTop = viewState.cardScrollTop;
+  return true;
 }
 
 function renderFriendRoom() {
   const list = document.getElementById("members-list");
+  const viewState = captureComparisonView(list);
+  const targetChapterId = document.getElementById("focus-target-chapter").value;
+  const customTarget = document.getElementById("focus-target-custom").value;
   const active = Boolean(activeRoom && firebaseUser);
   document.getElementById("copy-invite").disabled = !active;
   document.getElementById("leave-room").hidden = !active;
@@ -1364,12 +1805,13 @@ function renderFriendRoom() {
     option.textContent = `${chapter.subject} · ${chapter.name}`;
     chapterSelect.append(option);
   }
+  chapterSelect.value = targetChapterId;
+  document.getElementById("focus-target-custom").value = customTarget;
   const invite = document.getElementById("room-invite");
   if (active) {
     invite.hidden = false;
     document.getElementById("invite-url").value = buildInviteUrl();
-    const roomCode = document.getElementById("room-code");
-    roomCode.value = activeRoom;
+    document.getElementById("room-code").value = activeRoom;
   } else {
     invite.hidden = true;
     document.getElementById("invite-url").value = "";
@@ -1387,11 +1829,8 @@ function renderFriendRoom() {
   }
 
   updateFriendPresence();
-
   const members = roomMemberUids.map((uid) => [uid, roomMembers[uid]]).filter(([, member]) => member)
-    .sort(([a], [b]) => (
-    a === firebaseUser.uid ? -1 : b === firebaseUser.uid ? 1 : 0
-  ));
+    .sort(([a], [b]) => a === firebaseUser.uid ? -1 : b === firebaseUser.uid ? 1 : 0);
   if (!members.length) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
@@ -1400,180 +1839,11 @@ function renderFriendRoom() {
     return;
   }
   for (const [uid, member] of members) {
-    if (!member || typeof member !== "object") continue;
-    const box = document.createElement("article");
-    box.className = "compare-box";
-    const heading = document.createElement("div");
-    heading.className = "member-heading";
-    const avatar = document.createElement("img");
-    avatar.className = "member-avatar";
-    avatar.src = AVATAR_IMAGES[member.profileAvatar] || AVATAR_IMAGES["avatar-1"];
-    avatar.alt = `${member.name || "Study partner"}'s avatar`;
-    const title = document.createElement("div");
-    title.className = "compare-title";
-    title.textContent = `${member.name || "Study partner"}${uid === firebaseUser.uid ? " (you)" : ""}`;
-    heading.append(avatar, title);
-    const studying = memberIsStudying(member);
-    const focusStatus = document.createElement("span");
-    focusStatus.className = `member-focus-status ${studying ? "studying" : "break"}`;
-    focusStatus.dataset.memberStatus = uid;
-    focusStatus.textContent = studying
-      ? `🔥 Studying${SUBJECTS.includes(member.timerSubject) ? ` · ${member.timerSubject}` : ""}`
-      : "☕ On a break";
-    heading.append(focusStatus);
-    box.append(heading);
-    if (member.profileBio) {
-      const bio = document.createElement("div");
-      bio.className = "member-presence";
-      bio.textContent = member.profileBio;
-      box.append(bio);
-    }
-    const stat = document.createElement("div");
-    stat.className = "compare-stat";
-    stat.textContent = `${Number(member.pct) || 0}% syllabus · ${Number(member.pyqsAttempted) || 0} PYQs · Tier 1 ${member.tierOne || "0/0"}`;
-    const online = document.createElement("div");
-    online.className = "member-presence";
-    const updatedAt = typeof member.updatedAt?.toMillis === "function" ? member.updatedAt.toMillis() : 0;
-    online.textContent = Date.now() - updatedAt < 90000 ? "Online now" : "Last shared progress saved";
-    box.append(stat, online);
-    if (isIsoDate(member.date)) {
-      const today = document.createElement("div");
-      today.className = "member-presence";
-      today.textContent = `Today: ${formatStudyTime(member.date === todayKey() ? Number(member.minsToday) || 0 : 0)}`;
-      box.append(today);
-    }
-    if (member.subjectProgress && typeof member.subjectProgress === "object") {
-      const subjects = document.createElement("div");
-      subjects.className = "member-presence";
-      subjects.textContent = `Syllabus: ${SUBJECTS.map((subject) => `${subject} ${Number(member.subjectProgress[subject]) || 0}%`).join(" · ")}`;
-      box.append(subjects);
-    }
-    if (member.latestMock && member.latestMock.date) {
-      const mock = document.createElement("div");
-      mock.className = "member-mock";
-      const accuracy = Number.isFinite(member.latestMock.accuracy) ? ` · ${member.latestMock.accuracy}% accuracy` : "";
-      mock.textContent = `Latest mock (${member.latestMock.date}): ${member.latestMock.score}/${member.latestMock.total}${accuracy}`;
-      box.append(mock);
-    }
-    if (member.subjectMinutes && member.date === todayKey()) {
-      const subjects = document.createElement("div");
-      subjects.className = "member-presence";
-      subjects.textContent = SUBJECTS.map((subject) => `${subject} ${formatStudyTime(Number(member.subjectMinutes[subject]) || 0)}`).join(" · ");
-      box.append(subjects);
-    }
-    const targetDetails = document.createElement("details");
-    targetDetails.className = "member-section";
-    const targetSummary = document.createElement("summary");
-    const targets = Array.isArray(member.focusTargets) ? member.focusTargets : [];
-    const targetsDone = targets.filter((target) => target?.completed === true).length;
-    targetSummary.textContent = `Focus targets · ${targetsDone}/${targets.length} complete`;
-    targetDetails.append(targetSummary);
-    const targetList = document.createElement("ul");
-    targetList.className = "member-targets";
-    for (const target of targets) {
-      if (!target || typeof target.text !== "string") continue;
-      const item = document.createElement("li");
-      item.className = target.completed ? "target-done" : "";
-      item.textContent = `${target.completed ? "✓" : "○"} ${target.text}`;
-      targetList.append(item);
-    }
-    if (!targets.length) {
-      const item = document.createElement("li");
-      item.textContent = "No targets added yet.";
-      targetList.append(item);
-    }
-    targetDetails.append(targetList);
-    box.append(targetDetails);
-
-    if (Array.isArray(member.chapterProgress) && member.chapterProgress.length) {
-      const details = document.createElement("details");
-      details.className = "member-section";
-      const summary = document.createElement("summary");
-      summary.textContent = `Syllabus checklist · ${member.chapterProgress.length} chapters`;
-      const table = document.createElement("table");
-      table.className = "member-chapters-table";
-      table.innerHTML = "<thead><tr><th>Subject</th><th>Chapter</th><th>Rev</th><th>PYQ</th><th>Tasks</th></tr></thead>";
-      const tbody = document.createElement("tbody");
-      for (const chapter of member.chapterProgress) {
-        if (!chapter || typeof chapter.name !== "string") continue;
-        const row = document.createElement("tr");
-        const taskDone = (chapter.tasks || []).filter((task) => chapter.tasksDone?.[task.id]).length;
-        const taskTotal = (chapter.tasks || []).length;
-        const cells = [
-          chapter.subject,
-          chapter.name,
-          chapter.rev ? "✓" : "—",
-          chapter.pyq ? `✓ (${Number(chapter.pyqCount) || 0})` : "—",
-          taskTotal ? `${taskDone}/${taskTotal}` : "—"
-        ];
-        cells.forEach((value, index) => {
-          const cell = document.createElement("td");
-          cell.textContent = value;
-          if (index >= 2 && value !== "—" && value !== "0/0") cell.className = "done";
-          row.append(cell);
-        });
-        tbody.append(row);
-      }
-      table.append(tbody);
-      details.append(summary, table);
-      box.append(details);
-    }
-    const historyDetails = document.createElement("details");
-    historyDetails.className = "member-section";
-    const historySummary = document.createElement("summary");
-    historySummary.textContent = `Full study history · ${Object.keys(member.studyHistory || {}).length} days`;
-    historyDetails.append(historySummary);
-    appendMemberHistory(historyDetails, member.studyHistory);
-    box.append(historyDetails);
-    const mockDetails = document.createElement("details");
-    mockDetails.className = "member-section";
-    const mockSummary = document.createElement("summary");
-    const mocks = Array.isArray(member.mockHistory) ? member.mockHistory : [];
-    mockSummary.textContent = `Full mock history · ${mocks.length} tests`;
-    mockDetails.append(mockSummary);
-    const mockWrap = document.createElement("div");
-    mockWrap.className = "table-scroll friend-history";
-    const mockTable = document.createElement("table");
-    mockTable.className = "week-table member-chapters-table";
-    mockTable.innerHTML = "<thead><tr><th>Date</th><th>Score</th><th>Result</th><th>Reflection</th></tr></thead>";
-    const mockBody = document.createElement("tbody");
-    if (!mocks.length) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 4;
-      cell.textContent = "No mock tests logged yet.";
-      row.append(cell);
-      mockBody.append(row);
-    }
-    [...mocks].sort((a, b) => String(b.date).localeCompare(String(a.date))).forEach((mock) => {
-      if (!mock || !isIsoDate(mock.date)) return;
-      const row = document.createElement("tr");
-      [
-        mock.date,
-        `${Number(mock.score) || 0} / ${Number(mock.total) || 0}`,
-        `${Number(mock.total) ? Math.round((Number(mock.score) / Number(mock.total)) * 100) : 0}%`,
-        typeof mock.note === "string" ? mock.note : ""
-      ].forEach((value) => {
-        const cell = document.createElement("td");
-        cell.textContent = value;
-        row.append(cell);
-      });
-      mockBody.append(row);
-    });
-    mockTable.append(mockBody);
-    mockWrap.append(mockTable);
-    mockDetails.append(mockWrap);
-    box.append(mockDetails);
-    list.append(box);
+    const card = createMemberCard(uid, member, viewState);
+    if (card) list.append(card);
   }
-  if (members.length < MAX_ROOM_MEMBERS) {
-    const waiting = document.createElement("div");
-    waiting.className = "empty-state";
-    waiting.textContent = members.length === 1
-      ? "Room ready. Copy the invite link and share it with up to five friends."
-      : `Invite another friend to compare progress (${MAX_ROOM_MEMBERS - members.length} spot${MAX_ROOM_MEMBERS - members.length === 1 ? "" : "s"} left).`;
-    list.append(waiting);
-  }
+  const friendsCard = list.closest?.(".friends-card");
+  if (friendsCard) friendsCard.scrollTop = viewState.cardScrollTop;
 }
 
 function renderCollaborationFeed() {
@@ -1791,6 +2061,7 @@ function attachRoomListeners(roomId, chapterSeeds = [], overrideSeeds = {}) {
   state.roomId = roomId;
   roomMembers = {};
   roomMemberUids = [];
+  roomMemberSignatures = {};
   updateRoomUrl(roomId);
   saveState();
   document.getElementById("room-code").value = roomId;
@@ -1808,6 +2079,7 @@ function attachRoomListeners(roomId, chapterSeeds = [], overrideSeeds = {}) {
       state.roomId = "";
       roomMembers = {};
       roomMemberUids = [];
+      roomMemberSignatures = {};
       saveState();
       updateRoomUrl("");
       renderFriendRoom();
@@ -1815,12 +2087,25 @@ function attachRoomListeners(roomId, chapterSeeds = [], overrideSeeds = {}) {
       return;
     }
     roomMemberUids = memberIds.filter((uid) => typeof uid === "string");
+    syncRoomAudioListeners(roomRef);
     renderFriendRoom();
   }, (error) => roomStatus(`Room update failed: ${error.message}`, true)));
 
   roomListeners.push(roomRef.collection("members").onSnapshot((snapshot) => {
-    roomMembers = Object.fromEntries(snapshot.docs.map((doc) => [doc.id, doc.data()]));
-    renderFriendRoom();
+    const nextMembers = Object.fromEntries(snapshot.docs.map((doc) => [doc.id, doc.data()]));
+    const signatures = Object.fromEntries(Object.entries(nextMembers).map(([uid, member]) => [
+      uid,
+      memberViewSignature(member)
+    ]));
+    const changedUids = roomMemberUids.filter((uid) => signatures[uid] !== roomMemberSignatures[uid]);
+    roomMembers = nextMembers;
+    roomMemberSignatures = signatures;
+    if (!changedUids.length) {
+      updateFriendPresence();
+      return;
+    }
+    if (changedUids.some((uid) => !renderUpdatedMember(uid))) renderFriendRoom();
+    else updateFriendPresence();
   }, (error) => roomStatus(`Member sync failed: ${error.message}`, true)));
 
   roomListeners.push(roomRef.collection("chapters").onSnapshot((snapshot) => {
@@ -1853,7 +2138,7 @@ function attachRoomListeners(roomId, chapterSeeds = [], overrideSeeds = {}) {
   renderFriendRoom();
   renderCollaborationFeed();
   publishRoomState();
-  heartbeatTimer = setInterval(publishRoomState, 30000);
+  heartbeatTimer = setInterval(publishRoomHeartbeat, 30000);
   seedRoomChapters(roomId, chapterSeeds, overrideSeeds)
     .catch((error) => roomStatus(`Room connected, but custom chapters could not sync: ${error.message}`, true));
 }
@@ -1955,6 +2240,7 @@ async function leaveRoom() {
   roomChapterOverrides = {};
   roomMembers = {};
   roomMemberUids = [];
+  roomMemberSignatures = {};
   state.roomId = "";
   saveState();
   updateRoomUrl("");
@@ -2356,6 +2642,15 @@ function bindEvents() {
     renderAvatarPreview();
     publishRoomState();
   });
+  for (const slot of ["1", "2", "3"]) {
+    document.getElementById(`profile-audio-file-${slot}`).addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      if (file) await saveProfileAudio(slot, file);
+    });
+    document.getElementById(`profile-audio-remove-${slot}`).addEventListener("click", () => {
+      removeProfileAudio(slot);
+    });
+  }
   document.getElementById("day-start-hour").addEventListener("change", (event) => {
     state.dayStartHour = event.target.value === "6" ? 6 : 0;
     applyAppearance();

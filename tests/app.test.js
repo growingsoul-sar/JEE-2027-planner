@@ -32,10 +32,65 @@ class FakeElement {
 
   append(...items) {
     this.children.push(...items);
+    for (const item of items) {
+      if (item instanceof FakeElement) item.parentElement = this;
+    }
   }
 
   replaceChildren(...items) {
+    for (const child of this.children) {
+      if (child instanceof FakeElement) child.parentElement = null;
+    }
     this.children = items;
+    for (const item of items) {
+      if (item instanceof FakeElement) item.parentElement = this;
+    }
+  }
+
+  replaceWith(...items) {
+    const parent = this.parentElement;
+    if (!parent) return;
+    const index = parent.children.indexOf(this);
+    if (index < 0) return;
+    parent.children.splice(index, 1, ...items);
+    this.parentElement = null;
+    for (const item of items) {
+      if (item instanceof FakeElement) item.parentElement = parent;
+    }
+  }
+
+  querySelectorAll(selector) {
+    const matches = (element) => {
+      if (selector === "[data-member-uid][data-member-section]") {
+        return Boolean(element.dataset.memberUid && element.dataset.memberSection);
+      }
+      if (selector === ".friend-history[data-history-key]") {
+        return (element.className || "").includes("friend-history") && Boolean(element.dataset.historyKey);
+      }
+      if (selector === "[data-member-status]") return Boolean(element.dataset.memberStatus);
+      if (selector === "[data-member-online]") return Boolean(element.dataset.memberOnline);
+      return false;
+    };
+    const found = [];
+    const visit = (element) => {
+      for (const child of element.children || []) {
+        if (child instanceof FakeElement) {
+          if (matches(child)) found.push(child);
+          visit(child);
+        }
+      }
+    };
+    visit(this);
+    return found;
+  }
+
+  closest(selector) {
+    let element = this;
+    while (element) {
+      if (selector.startsWith(".") && (element.className || "").split(/\s+/).includes(selector.slice(1))) return element;
+      element = element.parentElement;
+    }
+    return null;
   }
 
   setCustomValidity(message) {
@@ -62,6 +117,27 @@ class FakeInput extends FakeElement {
   }
 }
 
+class FakeFileReader {
+  readAsDataURL(file) {
+    this.result = file.dataUrl;
+    this.onload?.();
+  }
+}
+
+class FakeAudio {
+  constructor(source) {
+    this.src = source;
+  }
+
+  play() {
+    FakeAudio.played.push(this.src);
+    return Promise.resolve();
+  }
+
+  pause() {}
+}
+FakeAudio.played = [];
+
 function createPlanner({ firebase, storageData } = {}) {
   const elements = new Map();
   const storage = new Map(Object.entries(storageData || {}));
@@ -81,6 +157,8 @@ function createPlanner({ firebase, storageData } = {}) {
   const context = {
     document,
     HTMLInputElement: FakeInput,
+    FileReader: FakeFileReader,
+    Audio: FakeAudio,
     URL,
     URLSearchParams,
     location: {
@@ -598,7 +676,9 @@ test("friends rooms support five invited friends and block additional members", 
     const friend = createPlanner({ firebase: backend.createFirebaseSdk(`room-friend-${index}`) });
     await friend.evaluate(`connectRoom("${roomCode}")`);
   }
+  await new Promise((resolve) => setTimeout(resolve, 220));
   assert.equal(backend.documents.get(`studyRooms/${roomCode}`).memberUids.length, 6);
+  assert.equal(owner.getElement("members-list").children.length, 6);
 
   const extraFriend = createPlanner({ firebase: backend.createFirebaseSdk("room-friend-extra") });
   await extraFriend.evaluate(`connectRoom("${roomCode}")`);
@@ -622,12 +702,30 @@ test("focus targets are private per-member checklists but visible to friends; ti
     incorrect: null,
     note: "Review mechanics"
   }); publishRoomState()`);
+  await new Promise((resolve) => setTimeout(resolve, 220));
 
   owner.getElement("open-friends").fire("click");
   assert.equal(owner.getElement("friends-modal").hidden, false);
+  const memberList = owner.getElement("members-list");
+  const findSection = (uid, section) => memberList.querySelectorAll("[data-member-uid][data-member-section]")
+    .find((details) => details.dataset.memberUid === uid && details.dataset.memberSection === section);
+  let studyHistory = findSection("focus-owner", "study-history");
+  assert.ok(studyHistory);
+  assert.equal(studyHistory.children[1].children.length, 0);
+  studyHistory.open = true;
+  studyHistory.fire("toggle");
+  const historyScroller = studyHistory.querySelectorAll(".friend-history[data-history-key]")[0];
+  historyScroller.scrollTop = 42;
+  const originalCard = memberList.children.find((child) => child.dataset.memberCardUid === "focus-owner");
+  owner.evaluate("publishRoomHeartbeat()");
+  assert.equal(memberList.children.find((child) => child.dataset.memberCardUid === "focus-owner"), originalCard);
+
   owner.getElement("focus-target-chapter").value = "p1-1";
   owner.getElement("add-focus-target").fire("click");
   await new Promise((resolve) => setTimeout(resolve, 220));
+  studyHistory = findSection("focus-owner", "study-history");
+  assert.equal(studyHistory.open, true);
+  assert.equal(studyHistory.querySelectorAll(".friend-history[data-history-key]")[0].scrollTop, 42);
   const ownTarget = backend.documents.get(`studyRooms/${roomCode}/members/focus-owner`).focusTargets[0];
   assert.equal(ownTarget.text, "Current Electricity");
   assert.equal(friend.evaluate("roomMembers['focus-owner'].focusTargets[0].completed"), false);
@@ -660,6 +758,73 @@ test("focus targets are private per-member checklists but visible to friends; ti
   assert.equal(friend.evaluate("state.focusTargets[0].text"), friendTarget);
   await new Promise((resolve) => setTimeout(resolve, 220));
   assert.equal(owner.evaluate("roomMemberUids.includes('focus-friend')"), true);
+});
+
+test("profile audio is size-limited, shared in the room, and playable from a friend's profile", async () => {
+  const backend = createFirestoreBackend();
+  const owner = createPlanner({ firebase: backend.createFirebaseSdk("audio-owner") });
+  owner.getElement("create-room").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const roomCode = owner.evaluate("activeRoom");
+  const friend = createPlanner({ firebase: backend.createFirebaseSdk("audio-friend") });
+  await friend.evaluate(`connectRoom("${roomCode}")`);
+  owner.getElement("open-settings").fire("click");
+
+  const input = owner.getElement("profile-audio-file-1");
+  input.files = [{ name: "wrong.txt", type: "text/plain", size: 16, dataUrl: "data:text/plain;base64,dGVzdA==" }];
+  input.fire("change");
+  assert.match(owner.getElement("profile-audio-message").textContent, /Choose an MP3/);
+  assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`), false);
+  input.files = [{
+    name: "too-large.mp3",
+    type: "audio/mpeg",
+    size: 256 * 1024 + 1,
+    dataUrl: "data:audio/mpeg;base64,SGVsbG8="
+  }];
+  input.fire("change");
+  assert.match(owner.getElement("profile-audio-message").textContent, /256 KB/);
+  assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`), false);
+
+  input.files = [{
+    name: "Focus clip.mp3",
+    type: "audio/mpeg",
+    size: 64,
+    dataUrl: "data:audio/mpeg;base64,SGVsbG8="
+  }];
+  input.fire("change");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(
+    backend.documents.get(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`).name,
+    "Focus clip.mp3"
+  );
+  assert.equal(friend.evaluate("roomProfileAudio['audio-owner']['1'].name"), "Focus clip.mp3");
+
+  const findElement = (element, predicate) => {
+    if (predicate(element)) return element;
+    for (const child of element.children || []) {
+      if (child instanceof FakeElement) {
+        const found = findElement(child, predicate);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const avatarButton = findElement(
+    friend.getElement("members-list"),
+    (element) => element.dataset.profileAudioAvatar === "audio-owner"
+  );
+  assert.ok(avatarButton);
+  avatarButton.fire("click");
+  await Promise.resolve();
+  assert.deepEqual(FakeAudio.played, ["data:audio/mpeg;base64,SGVsbG8="]);
+
+  owner.getElement("profile-audio-remove-1").fire("click");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(backend.documents.has(`studyRooms/${roomCode}/members/audio-owner/profileAudio/1`), false);
+  assert.equal(
+    findElement(friend.getElement("members-list"), (element) => element.dataset.profileAudioAvatar === "audio-owner"),
+    null
+  );
 });
 
 test("old settings chapter targets migrate into the new focus target list and avatars use illustrations", () => {
